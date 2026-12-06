@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
+import Markdown from 'react-native-markdown-display';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -642,7 +643,7 @@ export default function App() {
 
         {tab === 'Agent' && <>
           <Text style={styles.titleSmall}>Fitness Agent</Text><Text style={styles.muted}>Your personal coach · grounded in your profile and recent progress.</Text>
-          <View style={styles.card}>{chatMessages.map((message, index) => <View key={index} style={[styles.chatBubble, message.role === 'user' ? styles.userBubble : styles.coachBubble]}><Text style={styles.chatText}>{message.content}</Text></View>)}
+          <View style={styles.card}>{chatMessages.map((message, index) => <View key={index} style={[styles.chatBubble, message.role === 'user' ? styles.userBubble : styles.coachBubble]}>{message.role === 'assistant' ? <Markdown style={markdownStyles}>{message.content || (busy ? 'Thinking…' : '')}</Markdown> : <Text style={styles.chatText}>{message.content}</Text>}</View>)}
             <TextInput multiline value={chatInput} onChangeText={setChatInput} placeholder="Ask your fitness coach…" placeholderTextColor="#81887f" style={[styles.input, styles.multiline]} />
             <PrimaryButton title={busy ? 'Coach is responding…' : 'Send message'} onPress={askFitnessCoach} disabled={busy || !chatInput.trim()} />
             {busy && <Text style={styles.streamingLabel}>Receiving live response…</Text>}
@@ -703,6 +704,27 @@ function SmallAction({ title, onPress }: { title: string; onPress: () => void })
 function InfoCard({ title, data }: { title: string; data: any }) {
   return <View style={styles.insightCard}><Text style={styles.sectionTitle}>{title}</Text>{typeof data === 'string' ? <Text style={styles.insightText}>{data}</Text> : Object.entries(data ?? {}).map(([key, value]) => <View key={key} style={styles.infoRow}><Text style={styles.infoKey}>{key.replaceAll('_', ' ')}</Text><Text style={styles.insightText}>{Array.isArray(value) ? value.map(String).join(' · ') : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '')}</Text></View>)}</View>;
 }
+
+const markdownStyles = {
+  body: { color: '#f4f4ed', fontSize: 14, lineHeight: 21 },
+  paragraph: { color: '#f4f4ed', marginTop: 0, marginBottom: 10 },
+  heading1: { color: '#b9f36b', fontSize: 22, fontWeight: '800' as const, marginTop: 5, marginBottom: 9 },
+  heading2: { color: '#b9f36b', fontSize: 19, fontWeight: '800' as const, marginTop: 4, marginBottom: 8 },
+  heading3: { color: '#d9f6b8', fontSize: 16, fontWeight: '700' as const, marginTop: 4, marginBottom: 7 },
+  strong: { color: '#ffffff', fontWeight: '800' as const },
+  em: { color: '#d8ddd2', fontStyle: 'italic' as const },
+  bullet_list: { marginVertical: 5 },
+  ordered_list: { marginVertical: 5 },
+  list_item: { marginVertical: 3 },
+  bullet_list_icon: { color: '#b9f36b', marginRight: 7 },
+  ordered_list_icon: { color: '#b9f36b', marginRight: 7 },
+  blockquote: { backgroundColor: '#1a2018', borderLeftColor: '#b9f36b', borderLeftWidth: 3, paddingHorizontal: 10, marginVertical: 6 },
+  code_inline: { color: '#d9f6b8', backgroundColor: '#293126', borderRadius: 4, paddingHorizontal: 4 },
+  code_block: { color: '#d9f6b8', backgroundColor: '#0b0e0a', borderRadius: 8, padding: 10 },
+  fence: { color: '#d9f6b8', backgroundColor: '#0b0e0a', borderRadius: 8, padding: 10 },
+  link: { color: '#b9f36b', textDecorationLine: 'underline' as const },
+  hr: { backgroundColor: '#35452a', height: 1, marginVertical: 10 },
+};
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
