@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta
 import json
+import logging
 
 import requests
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import StreamingResponse
 from firebase_admin import auth as firebase_auth
 from pydantic import BaseModel, Field
 
@@ -37,6 +39,7 @@ from services.user_service import (
 )
 
 router = APIRouter(prefix="/api/mobile", tags=["Mobile API"])
+logger = logging.getLogger(__name__)
 
 
 class Credentials(BaseModel):
@@ -193,6 +196,8 @@ def dashboard(date: str, uid: str = Depends(authenticated_uid)):
     log["total_fiber"] = sum(item.get("fiber", 0) for item in meals)
     log["total_carbs"] = sum(item.get("carbs", 0) for item in meals)
     log["balance"] = max(0, user.get("target_calories", 0) - log["total_consumed"])
+    log["planned_deficit"] = user.get("daily_deficit", 0) or 0
+    log["actual_deficit"] = (user.get("maintenance_calories", 0) or 0) - log["total_consumed"]
     journey_status = {}
     start_date = user.get("journey_start_date")
     if start_date:
@@ -505,6 +510,47 @@ def fitness_chat(payload: ChatRequest, uid: str = Depends(authenticated_uid)):
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Fitness Coach is temporarily unavailable.") from exc
     return {"reply": reply}
+
+
+@router.post("/fitness-chat/stream")
+def fitness_chat_stream(payload: ChatRequest, uid: str = Depends(authenticated_uid)):
+    if payload.uid != uid:
+        raise HTTPException(status_code=403, detail="Chat user does not match the authenticated account.")
+    messages = [message.model_dump() for message in payload.messages]
+    if any(item["role"] == "user" and len(item["content"]) > 1500 for item in messages):
+        raise HTTPException(status_code=422, detail="User messages must be 1,500 characters or fewer.")
+    if messages[-1]["role"] != "user" or messages[0]["role"] != "user":
+        raise HTTPException(status_code=400, detail="Chat must start and end with a user message.")
+    if any(left["role"] == right["role"] for left, right in zip(messages, messages[1:])):
+        raise HTTPException(status_code=400, detail="Chat messages must alternate between user and coach.")
+    try:
+        user = get_user(uid)
+        if not user:
+            raise HTTPException(status_code=404, detail="User profile not found.")
+        now = datetime.today()
+        recent = get_logs_in_range(uid, (now - timedelta(days=6)).strftime("%Y-%m-%d"), now.strftime("%Y-%m-%d"))
+        recent.sort(key=lambda row: row.get("date", ""), reverse=True)
+        history = get_recent_reanalysis_history(uid)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Fitness coach request preparation failed")
+        raise HTTPException(status_code=503, detail="Fitness Coach context is temporarily unavailable.") from exc
+
+    def event_stream():
+        try:
+            for text in stream_fitness_chat(user, history, recent, messages):
+                yield f"data: {json.dumps({'text': text}, ensure_ascii=False)}\n\n"
+            yield "event: done\ndata: {}\n\n"
+        except Exception:
+            logger.exception("Fitness coach SSE stream failed for authenticated user")
+            yield f"event: error\ndata: {json.dumps({'error': 'Fitness Coach is temporarily unavailable.'})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/meal-recommendation")

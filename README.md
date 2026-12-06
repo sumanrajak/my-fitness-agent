@@ -42,8 +42,11 @@ Create a `.env` file in the root directory and add the necessary API keys:
 ```env
 FIREBASE_WEB_API_KEY=your_firebase_web_api_key
 GEMINI_API_KEY=your_gemini_api_key
+FITNESS_COACH_MODEL=gemini-3.5-flash
 ```
 You must also download your Firebase Service Account JSON key from the Firebase Console and place it at `config/serviceAccountKey.json`.
+
+`FITNESS_COACH_MODEL` optionally selects the first model used by the mobile Fitness Agent SSE stream; if it is unavailable, the configured model fallback list is tried.
 
 ### 5. Run the Application
 Start the FastAPI development server:

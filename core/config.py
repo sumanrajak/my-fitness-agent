@@ -3,6 +3,7 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
+    FITNESS_COACH_MODEL: str = "gemini-3.5-flash"
     FIREBASE_WEB_API_KEY: str = ""
     FIREBASE_CREDENTIALS_PATH: str = "config/serviceAccountKey.json"
     MOBILE_CORS_ORIGINS: str = (

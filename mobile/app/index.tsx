@@ -1,4 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
+import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState } from 'react';
 import {
@@ -48,6 +49,7 @@ type User = {
   target_weight?: number;
   target_calories?: number;
   maintenance_calories?: number;
+  daily_deficit?: number;
   insights_summary?: string;
   age?: number;
   sex?: string;
@@ -61,6 +63,11 @@ type User = {
 
 type DailyLog = {
   total_consumed?: number;
+  total_protein?: number;
+  total_fiber?: number;
+  total_carbs?: number;
+  planned_deficit?: number;
+  actual_deficit?: number;
   steps?: number;
   exercise_minutes?: number;
   weight?: number;
@@ -69,7 +76,7 @@ type DailyLog = {
   logs?: Array<{ meal_type?: string; input_text?: string; calories?: number; protein?: number; fiber?: number; carbs?: number }>;
 };
 
-type Tab = 'Today' | 'Trends' | 'Reports' | 'Coach' | 'Plan';
+type Tab = 'Today' | 'Trends' | 'Reports' | 'Agent' | 'Plan';
 type TrendDay = { date: string; weight?: number | null; calories: number; steps: number; exercise_minutes: number; went_to_gym: boolean };
 
 class ApiError extends Error {
@@ -212,7 +219,7 @@ export default function App() {
         undefined,
         { email: email.trim(), password },
       );
-      const profile = result.user ?? { uid: result.uid, email: result.email };
+      const profile = { ...(result.user ?? {}), uid: result.uid, email: result.email };
       await setStoredItem(TOKEN_KEY, result.id_token);
       await setStoredItem(USER_KEY, JSON.stringify(profile));
       setToken(result.id_token);
@@ -290,6 +297,12 @@ export default function App() {
     const next = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     setSelectedDate(next);
     if (token && user) await loadDashboard(token, user, next);
+  };
+
+  const goToToday = async () => {
+    const today = todayString();
+    setSelectedDate(today);
+    if (token && user) await loadDashboard(token, user, today);
   };
 
   const saveEditedMeal = async (index: number) => {
@@ -388,13 +401,48 @@ export default function App() {
   const askFitnessCoach = async () => {
     if (!token || !user || !chatInput.trim()) return;
     const messages = [...chatMessages, { role: 'user' as const, content: chatInput.trim() }];
-    setChatMessages(messages);
+    const requestMessages = messages.slice(-12);
+    if (requestMessages[0]?.role === 'assistant') requestMessages.shift();
+    setChatMessages([...messages, { role: 'assistant', content: '' }]);
     setChatInput('');
     setBusy(true);
     try {
-      const result = await apiRequest<{ reply: string }>('/api/mobile/fitness-chat', token, { uid: user.uid, messages });
-      setChatMessages([...messages, { role: 'assistant', content: result.reply }]);
-    } catch (error) { Alert.alert('Coach unavailable', error instanceof Error ? error.message : 'Please try again.'); }
+      const response = await expoFetch(`${API_URL}/api/mobile/fitness-chat/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+        body: JSON.stringify({ uid: user.uid, messages: requestMessages }),
+      });
+      if (!response.ok || !response.body) {
+        const detail = await response.json().catch(() => ({}));
+        throw new ApiError(detail.detail ?? 'Fitness Coach could not respond.', response.status);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let fullReply = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() ?? '';
+        for (const rawEvent of events) {
+          const data = rawEvent.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
+          if (!data) continue;
+          const eventData = JSON.parse(data) as { text?: string; error?: string };
+          if (eventData.error) throw new Error(eventData.error);
+          if (eventData.text) {
+            fullReply += eventData.text;
+            setChatMessages([...messages, { role: 'assistant', content: fullReply }]);
+          }
+        }
+      }
+      if (!fullReply) throw new Error('The Fitness Agent returned an empty response. Please try again.');
+    } catch (error) {
+      console.error('[fitness-agent-sse]', error);
+      setChatMessages(messages);
+      Alert.alert('Fitness Agent error', error instanceof Error ? error.message : 'Please try again.');
+    }
     finally { setBusy(false); }
   };
 
@@ -513,7 +561,7 @@ export default function App() {
         <View><Text style={styles.eyebrow}>AURA FITNESS</Text><Text style={styles.greeting}>Hey, {user.email.split('@')[0]}</Text></View>
         <Pressable onPress={signOut}><Text style={styles.signOut}>Sign out</Text></Pressable>
       </View>
-      <View style={styles.tabBar}>{(['Today', 'Trends', 'Reports', 'Coach', 'Plan'] as Tab[]).map((item) => <TabButton key={item} label={item} selected={tab === item} onPress={() => setTab(item)} />)}</View>
+      <View style={styles.tabBar}>{(['Today', 'Trends', 'Reports', 'Agent', 'Plan'] as Tab[]).map((item) => <TabButton key={item} label={item} selected={tab === item} onPress={() => setTab(item)} />)}</View>
       <ScrollView contentContainerStyle={styles.dashboardContent} keyboardShouldPersistTaps="handled">
         {tab === 'Today' && <>
           <View style={styles.dateNavigator}>
@@ -521,12 +569,26 @@ export default function App() {
             <View style={styles.dateCenter}><Text style={styles.greeting}>{selectedLabel}</Text><Text style={styles.muted}>{selectedDate === todayString() ? 'Today' : 'Historical log'}</Text></View>
             <Pressable style={styles.dateArrow} onPress={() => void moveDate(1)}><Text style={styles.dateArrowText}>›</Text></Pressable>
           </View>
+          {selectedDate !== todayString() && <Pressable onPress={() => void goToToday()} style={styles.todayButton}><Text style={styles.todayButtonText}>Go to Today</Text></Pressable>}
           <View style={styles.dateJumpRow}><Text style={styles.fieldLabel}>Go to date</Text><TextInput value={selectedDate} onChangeText={setSelectedDate} onSubmitEditing={() => void loadDashboard(token, user, selectedDate)} placeholder="YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.dateInput]} /><Pressable style={styles.smallButton} onPress={() => void loadDashboard(token, user, selectedDate)}><Text style={styles.smallButtonText}>Open</Text></Pressable></View>
           <View style={styles.calorieCard}>
             <Text style={styles.cardLabel}>CALORIES LEFT</Text>
             <Text style={styles.calorieNumber}>{remaining.toLocaleString()}</Text>
             <Text style={styles.darkMuted}>{consumed.toLocaleString()} eaten <Text style={styles.dot}>·</Text> {target.toLocaleString()} daily target</Text>
             <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(target ? consumed / target * 100 : 0, 100)}%` }]} /></View>
+          </View>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Macros · {selectedLabel}</Text>
+            <View style={styles.macroRow}>
+              <MacroTotal label="PROTEIN" value={dailyLog.total_protein ?? 0} unit="g" />
+              <MacroTotal label="CARBS" value={dailyLog.total_carbs ?? 0} unit="g" />
+              <MacroTotal label="FIBER" value={dailyLog.total_fiber ?? 0} unit="g" />
+            </View>
+          </View>
+          <View style={styles.deficitCard}>
+            <Text style={styles.cardLabel}>CALORIE DEFICIT · {selectedLabel.toUpperCase()}</Text>
+            <Text style={styles.deficitValue}>{(dailyLog.actual_deficit ?? (user.maintenance_calories ?? 0) - consumed).toLocaleString()} kcal</Text>
+            <Text style={styles.muted}>Actual today · planned {dailyLog.planned_deficit ?? user.daily_deficit ?? 0} kcal</Text>
           </View>
           <View style={styles.statsRow}><StatCard label="WEIGHT" value={`${dailyLog.weight ?? user.current_weight ?? user.weight ?? '—'}`} unit="kg" /><StatCard label="STEPS" value={`${dailyLog.steps ?? 0}`} unit="steps" /></View>
           <View style={styles.card}>
@@ -578,11 +640,12 @@ export default function App() {
           </>}
         </>}
 
-        {tab === 'Coach' && <>
-          <Text style={styles.titleSmall}>Fitness Agent</Text><Text style={styles.muted}>Ask about nutrition, training, your goals, or recent progress.</Text>
+        {tab === 'Agent' && <>
+          <Text style={styles.titleSmall}>Fitness Agent</Text><Text style={styles.muted}>Your personal coach · grounded in your profile and recent progress.</Text>
           <View style={styles.card}>{chatMessages.map((message, index) => <View key={index} style={[styles.chatBubble, message.role === 'user' ? styles.userBubble : styles.coachBubble]}><Text style={styles.chatText}>{message.content}</Text></View>)}
             <TextInput multiline value={chatInput} onChangeText={setChatInput} placeholder="Ask your fitness coach…" placeholderTextColor="#81887f" style={[styles.input, styles.multiline]} />
-            <PrimaryButton title="Send to Fitness Agent" onPress={askFitnessCoach} disabled={busy || !chatInput.trim()} />
+            <PrimaryButton title={busy ? 'Coach is responding…' : 'Send message'} onPress={askFitnessCoach} disabled={busy || !chatInput.trim()} />
+            {busy && <Text style={styles.streamingLabel}>Receiving live response…</Text>}
           </View>
           <View style={styles.card}><Text style={styles.sectionTitle}>Meal idea for today</Text><TextInput value={fridgeItems} onChangeText={setFridgeItems} placeholder="What's in your fridge? (optional)" placeholderTextColor="#81887f" style={styles.input} /><PrimaryButton title="Recommend a meal" onPress={getMealRecommendation} disabled={busy} />{!!mealRecommendation && <InfoCard title="Suggested meal" data={mealRecommendation.recommendation} />}</View>
           {user.email.toLowerCase().includes('suman') && <>
@@ -621,6 +684,10 @@ function StatCard({ label, value, unit }: { label: string; value: string; unit: 
   return <View style={[styles.card, styles.statCard]}><Text style={styles.cardLabel}>{label}</Text><Text style={styles.statValue}>{value}<Text style={styles.statUnit}> {unit}</Text></Text></View>;
 }
 
+function MacroTotal({ label, value, unit }: { label: string; value: number; unit: string }) {
+  return <View style={styles.macroItem}><Text style={styles.cardLabel}>{label}</Text><Text style={styles.macroValue}>{Math.round(value)}<Text style={styles.macroUnit}>{unit}</Text></Text></View>;
+}
+
 function Choice({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   return <Pressable onPress={onPress} style={[styles.choice, selected && styles.choiceSelected]}><Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text></Pressable>;
 }
@@ -654,6 +721,8 @@ const styles = StyleSheet.create({
   dateArrowText: { color: '#b9f36b', fontSize: 30, lineHeight: 34 },
   dateCenter: { alignItems: 'center' },
   dateJumpRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
+  todayButton: { alignSelf: 'center', backgroundColor: '#293126', borderRadius: 12, paddingVertical: 9, paddingHorizontal: 15, marginTop: -4, marginBottom: 12 },
+  todayButtonText: { color: '#b9f36b', fontSize: 12, fontWeight: '800' },
   dateInput: { flex: 1, paddingVertical: 10, marginBottom: 0 },
   smallButton: { backgroundColor: '#293126', borderRadius: 11, paddingVertical: 12, paddingHorizontal: 15 },
   smallButtonText: { color: '#b9f36b', fontSize: 12, fontWeight: '700' },
@@ -680,6 +749,7 @@ const styles = StyleSheet.create({
   userBubble: { backgroundColor: '#35452a', alignSelf: 'flex-end' },
   coachBubble: { backgroundColor: '#11160f', alignSelf: 'flex-start' },
   chatText: { color: '#f4f4ed', fontSize: 14, lineHeight: 20 },
+  streamingLabel: { color: '#b9f36b', fontSize: 12, textAlign: 'center', marginTop: 10 },
   historyRow: { borderTopWidth: 1, borderTopColor: '#30392c', paddingVertical: 13, gap: 5 },
   infoRow: { borderTopWidth: 1, borderTopColor: '#30392c', paddingVertical: 9 },
   infoKey: { color: '#b9f36b', textTransform: 'capitalize', fontSize: 11, fontWeight: '800', marginBottom: 4 },
@@ -705,6 +775,12 @@ const styles = StyleSheet.create({
   signOut: { color: '#a0a69c', fontSize: 13, padding: 8 },
   welcome: { color: '#a0a69c', fontSize: 15, marginBottom: 15 },
   calorieCard: { backgroundColor: '#b9f36b', borderRadius: 24, padding: 23, marginBottom: 13 },
+  deficitCard: { backgroundColor: '#1a2018', borderColor: '#35452a', borderWidth: 1, borderRadius: 20, padding: 18, marginBottom: 14 },
+  deficitValue: { color: '#b9f36b', fontSize: 27, fontWeight: '800', marginBottom: 4 },
+  macroRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  macroItem: { flex: 1, backgroundColor: '#11160f', borderRadius: 14, padding: 12 },
+  macroValue: { color: '#f4f4ed', fontSize: 25, fontWeight: '800' },
+  macroUnit: { color: '#a0a69c', fontSize: 12, fontWeight: '500' },
   cardLabel: { color: '#929b8c', fontSize: 10, letterSpacing: 1.8, fontWeight: '800', marginBottom: 11 },
   calorieNumber: { color: '#17200f', fontSize: 50, letterSpacing: -2, fontWeight: '800', marginBottom: 3 },
   dot: { color: '#68775a' },
