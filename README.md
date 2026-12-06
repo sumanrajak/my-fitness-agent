@@ -18,6 +18,7 @@ An AI-powered fitness tracking web application built with FastAPI, Firebase, and
 - **Database & Auth**: Google Cloud Firestore, Firebase Admin SDK
 - **Templating**: Jinja2
 - **Frontend**: HTML, CSS (via Static Files & Jinja2 Templates)
+- **Mobile app**: Expo Go, React Native, TypeScript (see `mobile/README.md`)
 
 ## Setup & Installation
 
@@ -77,3 +78,8 @@ The app will now be available at `http://127.0.0.1:8000`.
 - `db/`: Firestore setup and schema documentation.
 - `templates/`: Jinja2 HTML templates for the frontend UI.
 - `static/`: Static assets (CSS, JS, images).
+- `mobile/`: Expo Go mobile client and its setup instructions.
+
+## Mobile MVP
+
+The mobile app is part of this repository, while the FastAPI server remains independently hosted and deployed. The app uses the server's `/api/mobile` JSON endpoints and Firebase bearer-token authentication. See `mobile/README.md` for the Expo Go workflow and API URL configuration. Redeploy the backend after pulling changes that add the mobile API routes.

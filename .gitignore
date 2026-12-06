@@ -3,6 +3,9 @@ config/serviceAccountKey.json
 .env
 .env.local
 .env.*.local
+mobile/.env
+mobile/.env.*
+!mobile/.env.example
 
 # Virtual Environment
 venv/
