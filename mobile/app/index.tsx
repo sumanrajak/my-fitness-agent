@@ -127,6 +127,7 @@ export default function App() {
   const [targetWeight, setTargetWeight] = useState('');
   const [activityLevel, setActivityLevel] = useState('moderately active');
   const [timeline, setTimeline] = useState('12 weeks');
+  const [fitnessContext, setFitnessContext] = useState('');
   const [selectedDate, setSelectedDate] = useState(todayString());
   const [activityDescription, setActivityDescription] = useState('');
   const [wentToGym, setWentToGym] = useState(false);
@@ -176,6 +177,7 @@ export default function App() {
     setTargetWeight(String(profile.target_weight ?? ''));
     setActivityLevel(profile.activity_level ?? 'moderately active');
     setTimeline(profile.timeline ?? '12 weeks');
+    setFitnessContext(profile.context ?? '');
     await setStoredItem(USER_KEY, JSON.stringify(profile));
   };
 
@@ -258,7 +260,7 @@ export default function App() {
         '/api/mobile/onboarding', token, {
           email: user.email, age: Number(age), sex, height: Number(height),
           weight: Number(weight), target_weight: Number(targetWeight),
-          activity_level: activityLevel, context: '', timeline,
+          activity_level: activityLevel, context: fitnessContext, timeline,
         },
       );
       const profile = result.user;
@@ -348,7 +350,7 @@ export default function App() {
       const result = await apiRequest<{ user: User }>('/api/mobile/reanalysis', token, {
         age: Number(age), sex, height: Number(height), weight: Number(weight),
         target_weight: Number(targetWeight), activity_level: activityLevel,
-        context: user.context ?? '', timeline,
+        context: fitnessContext, timeline,
       });
       setUser(result.user);
       await setStoredItem(USER_KEY, JSON.stringify(result.user));
@@ -537,6 +539,8 @@ export default function App() {
                 <TextInput keyboardType="decimal-pad" placeholder="Current weight (kg)" placeholderTextColor="#81887f" value={weight} onChangeText={setWeight} style={[styles.input, styles.halfInput]} />
               </View>
               <TextInput keyboardType="decimal-pad" placeholder="Target weight (kg)" placeholderTextColor="#81887f" value={targetWeight} onChangeText={setTargetWeight} style={styles.input} />
+              <Text style={styles.fieldLabel}>Personal context & fitness goals</Text>
+              <TextInput multiline placeholder="Mention health history, past progress, constraints, or specific goals…" placeholderTextColor="#81887f" value={fitnessContext} onChangeText={setFitnessContext} style={[styles.input, styles.multiline]} />
               <Text style={styles.fieldLabel}>Activity level</Text>
               <View style={styles.choiceRow}>{['sedentary', 'lightly active', 'moderately active', 'very active'].map((level) => <Choice key={level} label={level} selected={activityLevel === level} onPress={() => setActivityLevel(level)} />)}</View>
               <Text style={styles.fieldLabel}>Goal timeline</Text>
@@ -662,6 +666,8 @@ export default function App() {
             <View style={styles.inputRow}><TextInput keyboardType="number-pad" placeholder="Age" value={age} onChangeText={setAge} style={[styles.input, styles.halfInput]} /><TextInput placeholder="Sex" value={sex} onChangeText={setSex} style={[styles.input, styles.halfInput]} /></View>
             <View style={styles.inputRow}><TextInput keyboardType="decimal-pad" placeholder="Height (cm)" value={height} onChangeText={setHeight} style={[styles.input, styles.halfInput]} /><TextInput keyboardType="decimal-pad" placeholder="Current weight (kg)" value={weight} onChangeText={setWeight} style={[styles.input, styles.halfInput]} /></View>
             <TextInput keyboardType="decimal-pad" placeholder="Target weight (kg)" value={targetWeight} onChangeText={setTargetWeight} style={styles.input} />
+            <Text style={styles.fieldLabel}>Personal context & fitness goals</Text>
+            <TextInput multiline placeholder="Mention health history, past progress, constraints, or specific goals…" placeholderTextColor="#81887f" value={fitnessContext} onChangeText={setFitnessContext} style={[styles.input, styles.multiline]} />
             <Text style={styles.fieldLabel}>Activity level</Text><View style={styles.choiceRow}>{['sedentary', 'lightly active', 'moderately active', 'very active'].map((level) => <Choice key={level} label={level} selected={activityLevel === level} onPress={() => setActivityLevel(level)} />)}</View>
             <Text style={styles.fieldLabel}>Timeline</Text><View style={styles.choiceRow}>{['8 weeks', '12 weeks', '6 months'].map((period) => <Choice key={period} label={period} selected={timeline === period} onPress={() => setTimeline(period)} />)}</View>
             <PrimaryButton title="Reanalyze my plan" onPress={submitReanalysis} disabled={busy || !age || !sex || !height || !weight || !targetWeight} />
