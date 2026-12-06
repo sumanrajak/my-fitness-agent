@@ -1,7 +1,8 @@
 import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import { Fragment, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -78,6 +79,50 @@ type DailyLog = {
 
 type Tab = 'Today' | 'Trends' | 'Reports' | 'Plan';
 type TrendDay = { date: string; weight?: number | null; calories: number; steps: number; exercise_minutes: number; went_to_gym: boolean };
+
+function TrendChart({ title, unit, color, values, dates, formatValue }: {
+  title: string;
+  unit: string;
+  color: string;
+  values: Array<number | null>;
+  dates: string[];
+  formatValue: (value: number) => string;
+}) {
+  const width = 320;
+  const height = 190;
+  const plot = { left: 44, right: 12, top: 24, bottom: 34 };
+  const valid = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (!valid.length) {
+    return <View style={styles.card}><Text style={styles.sectionTitle}>{title}</Text><Text style={styles.muted}>No {unit} data in this period yet. Log a check-in to build your chart.</Text></View>;
+  }
+  const rawMin = Math.min(...valid);
+  const rawMax = Math.max(...valid);
+  const padding = rawMax === rawMin ? Math.max(Math.abs(rawMin) * 0.06, 1) : (rawMax - rawMin) * 0.16;
+  const min = rawMin - padding;
+  const max = rawMax + padding;
+  const x = (index: number) => plot.left + (values.length <= 1 ? 0 : index * (width - plot.left - plot.right) / (values.length - 1));
+  const y = (value: number) => plot.top + (max - value) * (height - plot.top - plot.bottom) / (max - min);
+  const points = values.flatMap((value, index) => value === null || !Number.isFinite(value) ? [] : [{ x: x(index), y: y(value), value, index }]);
+  const path = points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ');
+  const gridValues = Array.from({ length: 4 }, (_, index) => max - (max - min) * index / 3);
+  const labels = [0, Math.floor((values.length - 1) / 2), values.length - 1].filter((value, index, all) => all.indexOf(value) === index);
+  const formatDate = (date: string | undefined) => date ? date.slice(5) : '';
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.chartHeader}><View><Text style={styles.sectionTitle}>{title}</Text><Text style={styles.muted}>{points.length} logged days · {unit}</Text></View><Text style={[styles.chartLatest, { color }]}>{formatValue(points[points.length - 1].value)}</Text></View>
+      <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
+        {gridValues.map((value, index) => <Fragment key={`grid-${index}`}>
+          <Line x1={plot.left} x2={width - plot.right} y1={y(value)} y2={y(value)} stroke="#30392c" strokeWidth="1" />
+          <SvgText x={plot.left - 7} y={y(value) + 4} fill="#90998a" fontSize="9" textAnchor="end">{formatValue(value)}</SvgText>
+        </Fragment>)}
+        {path ? <Path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : null}
+        {points.map((point) => <Circle key={`point-${point.index}`} cx={point.x} cy={point.y} r="4" fill="#10140f" stroke={color} strokeWidth="2.5" />)}
+        {labels.map((index) => <SvgText key={`label-${index}`} x={x(index)} y={height - 10} fill="#90998a" fontSize="9" textAnchor={index === 0 ? 'start' : index === values.length - 1 ? 'end' : 'middle'}>{formatDate(dates[index])}</SvgText>)}
+      </Svg>
+    </View>
+  );
+}
 
 class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -567,6 +612,10 @@ export default function App() {
           <View style={styles.inputRow}><TextInput value={reportStartDate} onChangeText={setReportStartDate} placeholder="Start YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /><TextInput value={reportEndDate} onChangeText={setReportEndDate} placeholder="End YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /></View>
           <View style={styles.choiceRow}>{[7, 14, 30].map((days) => <Choice key={days} label={`${days} days`} selected={trendDays === days} onPress={() => setTrendDays(days)} />)}</View>
           <PrimaryButton title="Load trends" onPress={() => void loadTrends()} disabled={busy} />
+          {trendSeries.length > 0 && <>
+            <TrendChart title="Weight trend" unit="kg" color="#b9f36b" dates={trendSeries.map((day) => day.date)} values={trendSeries.map((day) => day.weight ?? null)} formatValue={(value) => value.toFixed(1)} />
+            <TrendChart title="Calories consumed" unit="kcal" color="#77c7ff" dates={trendSeries.map((day) => day.date)} values={trendSeries.map((day) => day.calories)} formatValue={(value) => Math.round(value).toLocaleString()} />
+          </>}
           {trendSeries.map((day) => <View key={day.date} style={styles.trendRow}><View style={styles.trendDate}><Text style={styles.mealTitle}>{day.date.slice(5)}</Text><Text style={styles.muted}>{new Date(`${day.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })}</Text></View><View style={styles.trendMetrics}><Text style={styles.trendMetric}>{day.weight != null ? `${day.weight} kg` : '—'}</Text><Text style={styles.trendMetric}>{day.calories} kcal</Text><Text style={styles.trendMetric}>{day.steps} steps</Text><Text style={[styles.gymPill, day.went_to_gym && styles.gymPillOn]}>{day.went_to_gym ? 'GYM ✓' : '·'}</Text></View></View>)}
           {trendSeries.length > 0 && <View style={styles.card}><Text style={styles.sectionTitle}>Gym calendar</Text><Text style={styles.muted}>Selected period · Green marks gym days</Text><View style={styles.calendarGrid}>{trendSeries.map((day) => <Pressable key={day.date} onPress={() => { setSelectedDate(day.date); setTab('Today'); void loadDashboard(token, user, day.date); }} style={[styles.calendarDay, day.went_to_gym && styles.calendarDayOn]}><Text style={styles.calendarDayText}>{Number(day.date.slice(-2))}</Text></Pressable>)}</View></View>}
         </>}
@@ -670,6 +719,8 @@ const styles = StyleSheet.create({
   smallAction: { paddingVertical: 6, paddingHorizontal: 9, backgroundColor: '#293126', borderRadius: 8, marginRight: 4 },
   smallActionText: { color: '#b9f36b', fontSize: 10, fontWeight: '700' },
   titleSmall: { color: '#f4f4ed', fontSize: 27, fontWeight: '800', marginBottom: 8 },
+  chartHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  chartLatest: { fontSize: 20, fontWeight: '800' },
   trendRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#293126', flexWrap: 'wrap' },
   trendDate: { minWidth: 55 },
   trendMetrics: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
