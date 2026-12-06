@@ -39,6 +39,7 @@ function FitnessAgentScreen() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [connectionError, setConnectionError] = useState('');
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [fridgeItems, setFridgeItems] = useState('');
   const [mealRecommendation, setMealRecommendation] = useState<any>(null);
   const [cravingNote, setCravingNote] = useState('');
@@ -224,10 +225,16 @@ function FitnessAgentScreen() {
           </Pressable>
         </View>
         <Text style={styles.disclaimer}>AI wellness guidance only · Not a substitute for medical advice</Text>
-        <View style={styles.toolsWrap}>
-          <View style={styles.toolCard}><Text style={styles.toolTitle}>Meal idea</Text><TextInput value={fridgeItems} onChangeText={setFridgeItems} placeholder="What food do you have?" placeholderTextColor="#81887f" style={styles.toolInput} /><Pressable onPress={() => void getMealIdea()} style={styles.toolButton}><Text style={styles.toolButtonText}>Suggest</Text></Pressable>{mealRecommendation?.recommendation && <Text style={styles.toolResult}>{mealRecommendation.recommendation.recipe_name}</Text>}</View>
-          {user?.email.toLowerCase().includes('suman') && <View style={styles.toolCard}><Text style={styles.toolTitle}>Need a reset?</Text><TextInput value={cravingNote} onChangeText={setCravingNote} placeholder="Tell Athlete Buddy what's up" placeholderTextColor="#81887f" style={styles.toolInput} /><Pressable onPress={() => void getCravingHelp()} style={styles.toolButton}><Text style={styles.toolButtonText}>Get private support</Text></Pressable>{cravingSupport?.message && <Text style={styles.toolResult}>{cravingSupport.message}</Text>}</View>}
-        </View>
+        {user?.email.toLowerCase().includes('suman') && <View style={styles.drawer}>
+          <Pressable onPress={() => setToolsOpen(!toolsOpen)} style={styles.drawerToggle} accessibilityRole="button" accessibilityState={{ expanded: toolsOpen }}>
+            <View><Text style={styles.drawerTitle}>Athlete tools</Text><Text style={styles.drawerSubtitle}>Private meal ideas and craving support</Text></View>
+            <Text style={styles.drawerChevron}>{toolsOpen ? '⌄' : '›'}</Text>
+          </Pressable>
+          {toolsOpen && <View style={styles.drawerContent}>
+            <View style={styles.toolCard}><Text style={styles.toolTitle}>Meal idea</Text><TextInput value={fridgeItems} onChangeText={setFridgeItems} placeholder="What food do you have?" placeholderTextColor="#81887f" style={styles.toolInput} /><Pressable onPress={() => void getMealIdea()} style={styles.toolButton}><Text style={styles.toolButtonText}>Suggest a meal</Text></Pressable>{mealRecommendation?.recommendation && <Text style={styles.toolResult}>{mealRecommendation.recommendation.recipe_name}</Text>}</View>
+            <View style={styles.toolCard}><Text style={styles.toolTitle}>Craving support</Text><TextInput value={cravingNote} onChangeText={setCravingNote} placeholder="What are you feeling?" placeholderTextColor="#81887f" style={styles.toolInput} /><Pressable onPress={() => void getCravingHelp()} style={styles.toolButton}><Text style={styles.toolButtonText}>Get private support</Text></Pressable>{cravingSupport?.message && <Text style={styles.toolResult}>{cravingSupport.message}</Text>}</View>
+          </View>}
+        </View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -297,7 +304,12 @@ const styles = StyleSheet.create({
   sendDisabled: { opacity: 0.45 },
   sendText: { color: '#17200f', fontSize: 24, fontWeight: '900', marginTop: -3 },
   disclaimer: { color: '#70786d', fontSize: 9, textAlign: 'center', paddingTop: 6, paddingBottom: 8, backgroundColor: '#10140f' },
-  toolsWrap: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 10, backgroundColor: '#10140f' },
+  drawer: { marginHorizontal: 12, marginBottom: 8, backgroundColor: '#151b13', borderWidth: 1, borderColor: '#35452a', borderRadius: 16, overflow: 'hidden' },
+  drawerToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 11, paddingHorizontal: 13 },
+  drawerTitle: { color: '#b9f36b', fontSize: 12, fontWeight: '800' },
+  drawerSubtitle: { color: '#879080', fontSize: 10, marginTop: 3 },
+  drawerChevron: { color: '#b9f36b', fontSize: 20, fontWeight: '700', paddingHorizontal: 5 },
+  drawerContent: { flexDirection: 'row', gap: 8, paddingHorizontal: 9, paddingBottom: 9 },
   toolCard: { flex: 1, backgroundColor: '#1a2018', borderWidth: 1, borderColor: '#293126', borderRadius: 14, padding: 10 },
   toolTitle: { color: '#dce4d5', fontSize: 11, fontWeight: '800', marginBottom: 6 },
   toolInput: { minHeight: 35, maxHeight: 70, backgroundColor: '#11160f', borderRadius: 9, paddingHorizontal: 9, paddingVertical: 7, color: '#f4f4ed', fontSize: 11, marginBottom: 6 },

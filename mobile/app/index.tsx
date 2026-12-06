@@ -178,9 +178,11 @@ export default function App() {
   const [targetCalories, setTargetCalories] = useState('');
   const [tab, setTab] = useState<Tab>('Today');
   const [trendDays, setTrendDays] = useState(14);
+  const [calendarMonth, setCalendarMonth] = useState(`${todayString().slice(0, 7)}-01`);
   const [reportStartDate, setReportStartDate] = useState('');
   const [reportEndDate, setReportEndDate] = useState('');
   const [trendSeries, setTrendSeries] = useState<TrendDay[]>([]);
+  const [calendarSeries, setCalendarSeries] = useState<TrendDay[]>([]);
   const [weeklyReport, setWeeklyReport] = useState<any>(null);
   const [review, setReview] = useState<any>(null);
   const [consistencyReview, setConsistencyReview] = useState<any>(null);
@@ -423,6 +425,27 @@ export default function App() {
     const fmt = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     const result = await apiRequest<{ series: TrendDay[] }>(`/api/mobile/trends?start_date=${fmt(start)}&end_date=${fmt(end)}`, token);
     setTrendSeries(result.series);
+    await loadCalendar(token, calendarMonth);
+  };
+
+  const loadCalendar = async (activeToken: string, monthDate: string) => {
+    const monthStart = new Date(`${monthDate.slice(0, 7)}-01T12:00:00`);
+    const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0, 12);
+    const fmt = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const result = await apiRequest<{ series: TrendDay[] }>(`/api/mobile/trends?start_date=${fmt(monthStart)}&end_date=${fmt(monthEnd)}`, activeToken);
+    setCalendarSeries(result.series);
+  };
+
+  const changeCalendarMonth = async (offset: number) => {
+    if (!token) return;
+    const nextMonth = new Date(`${calendarMonth.slice(0, 7)}-01T12:00:00`);
+    nextMonth.setMonth(nextMonth.getMonth() + offset);
+    const next = `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-01`;
+    setCalendarMonth(next);
+    setBusy(true);
+    try { await loadCalendar(token, next); }
+    catch (error) { Alert.alert('Calendar unavailable', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
   };
 
   const loadWeeklyReport = async () => {
@@ -617,7 +640,32 @@ export default function App() {
             <TrendChart title="Calories consumed" unit="kcal" color="#77c7ff" dates={trendSeries.map((day) => day.date)} values={trendSeries.map((day) => day.calories)} formatValue={(value) => Math.round(value).toLocaleString()} />
           </>}
           {trendSeries.map((day) => <View key={day.date} style={styles.trendRow}><View style={styles.trendDate}><Text style={styles.mealTitle}>{day.date.slice(5)}</Text><Text style={styles.muted}>{new Date(`${day.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })}</Text></View><View style={styles.trendMetrics}><Text style={styles.trendMetric}>{day.weight != null ? `${day.weight} kg` : '—'}</Text><Text style={styles.trendMetric}>{day.calories} kcal</Text><Text style={styles.trendMetric}>{day.steps} steps</Text><Text style={[styles.gymPill, day.went_to_gym && styles.gymPillOn]}>{day.went_to_gym ? 'GYM ✓' : '·'}</Text></View></View>)}
-          {trendSeries.length > 0 && <View style={styles.card}><Text style={styles.sectionTitle}>Gym calendar</Text><Text style={styles.muted}>Selected period · Green marks gym days</Text><View style={styles.calendarGrid}>{trendSeries.map((day) => <Pressable key={day.date} onPress={() => { setSelectedDate(day.date); setTab('Today'); void loadDashboard(token, user, day.date); }} style={[styles.calendarDay, day.went_to_gym && styles.calendarDayOn]}><Text style={styles.calendarDayText}>{Number(day.date.slice(-2))}</Text></Pressable>)}</View></View>}
+          <View style={styles.card}>
+            <View style={styles.calendarHeader}>
+              <Pressable onPress={() => void changeCalendarMonth(-1)} style={styles.calendarNavButton}><Text style={styles.dateArrowText}>‹</Text></Pressable>
+              <View style={styles.dateCenter}><Text style={styles.sectionTitle}>{new Date(`${calendarMonth.slice(0, 7)}-01T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</Text><Text style={styles.muted}>Tap a day to open its log · lime marks gym days</Text></View>
+              <Pressable onPress={() => void changeCalendarMonth(1)} style={styles.calendarNavButton}><Text style={styles.dateArrowText}>›</Text></Pressable>
+            </View>
+            <View style={styles.monthGrid}>
+              {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, index) => <Text key={`weekday-${index}`} style={styles.weekdayLabel}>{day}</Text>)}
+              {(() => {
+                const firstDay = new Date(`${calendarMonth.slice(0, 7)}-01T12:00:00`);
+                const leading = firstDay.getDay();
+                const daysInMonth = new Date(firstDay.getFullYear(), firstDay.getMonth() + 1, 0).getDate();
+                const byDate = new Map(calendarSeries.map((day) => [day.date, day]));
+                return <>
+                  {Array.from({ length: leading }, (_, index) => <View key={`empty-${index}`} style={styles.monthDayEmpty} />)}
+                  {Array.from({ length: daysInMonth }, (_, index) => {
+                    const dayNumber = index + 1;
+                    const date = `${calendarMonth.slice(0, 7)}-${String(dayNumber).padStart(2, '0')}`;
+                    const data = byDate.get(date);
+                    return <Pressable key={date} onPress={() => { setSelectedDate(date); setTab('Today'); void loadDashboard(token, user, date); }} style={[styles.monthDay, data && styles.monthDayLogged, data?.went_to_gym && styles.monthDayGym, selectedDate === date && styles.monthDaySelected]}><Text style={[styles.monthDayNumber, data?.went_to_gym && styles.monthDayGymText, selectedDate === date && styles.monthDaySelectedText]}>{dayNumber}</Text>{data && <View style={[styles.monthDayDot, data.went_to_gym && styles.monthDayDotGym]} />}</Pressable>;
+                  })}
+                </>;
+              })()}
+            </View>
+            <View style={styles.calendarLegend}><View style={[styles.monthDayDot, styles.monthDayDotGym]} /><Text style={styles.muted}>Gym</Text><View style={[styles.monthDayDot, styles.monthDayDotLogged]} /><Text style={styles.muted}>Activity logged</Text></View>
+          </View>
         </>}
 
         {tab === 'Reports' && <>
@@ -731,6 +779,22 @@ const styles = StyleSheet.create({
   calendarDay: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#11160f', alignItems: 'center', justifyContent: 'center' },
   calendarDayOn: { backgroundColor: '#b9f36b' },
   calendarDayText: { color: '#d8ddd2', fontSize: 11 },
+  calendarHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  calendarNavButton: { width: 34, height: 34, borderRadius: 11, backgroundColor: '#293126', alignItems: 'center', justifyContent: 'center' },
+  monthGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  weekdayLabel: { width: '14.2857%', textAlign: 'center', color: '#879080', fontSize: 10, fontWeight: '800', paddingVertical: 8 },
+  monthDayEmpty: { width: '14.2857%', height: 43 },
+  monthDay: { width: '14.2857%', height: 43, alignItems: 'center', justifyContent: 'center', borderRadius: 11 },
+  monthDayLogged: { backgroundColor: '#1e281c' },
+  monthDayGym: { backgroundColor: '#b9f36b' },
+  monthDaySelected: { borderWidth: 1.5, borderColor: '#f4f4ed' },
+  monthDayNumber: { color: '#a0a69c', fontSize: 11, fontWeight: '600' },
+  monthDayGymText: { color: '#17200f', fontWeight: '900' },
+  monthDaySelectedText: { color: '#f4f4ed', fontWeight: '900' },
+  monthDayDot: { position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2, backgroundColor: '#6f7a68' },
+  monthDayDotLogged: { backgroundColor: '#a0a69c' },
+  monthDayDotGym: { backgroundColor: '#b9f36b' },
+  calendarLegend: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 12 },
   chatBubble: { borderRadius: 15, padding: 13, marginBottom: 9, maxWidth: '90%' },
   userBubble: { backgroundColor: '#35452a', alignSelf: 'flex-end' },
   coachBubble: { backgroundColor: '#11160f', alignSelf: 'flex-start' },
