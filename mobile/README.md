@@ -20,4 +20,4 @@ Native Expo Go requests are not subject to browser CORS. If also testing with Ex
 - AI-estimated meal logging
 - Authenticated API requests using Firebase ID tokens
 
-The existing FastAPI deployment must be redeployed after adding the `/api/mobile` endpoints. Fitness chat and password reset are not included in this first MVP pass.
+The existing FastAPI deployment must be redeployed after adding the `/api/mobile` endpoints. The Expo Web preview also requires the deployed API to allow the localhost origin through CORS. Fitness chat and password reset are not included in this first MVP pass.

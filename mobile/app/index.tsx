@@ -19,6 +19,27 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
 const TOKEN_KEY = 'fitness_id_token';
 const USER_KEY = 'fitness_user';
 
+async function getStoredItem(key: string) {
+  if (Platform.OS === 'web') return globalThis.localStorage?.getItem(key) ?? null;
+  return SecureStore.getItemAsync(key);
+}
+
+async function setStoredItem(key: string, value: string) {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage?.setItem(key, value);
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+}
+
+async function deleteStoredItem(key: string) {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage?.removeItem(key);
+    return;
+  }
+  await SecureStore.deleteItemAsync(key);
+}
+
 type User = {
   uid: string;
   email: string;
@@ -102,15 +123,15 @@ export default function App() {
     setWeight(String(result.daily_log?.weight ?? profile.current_weight ?? profile.weight ?? ''));
     setSteps(String(result.daily_log?.steps ?? ''));
     setExercise(String(result.daily_log?.exercise_minutes ?? ''));
-    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(profile));
+    await setStoredItem(USER_KEY, JSON.stringify(profile));
   };
 
   useEffect(() => {
     (async () => {
       try {
         const [savedToken, savedUser] = await Promise.all([
-          SecureStore.getItemAsync(TOKEN_KEY),
-          SecureStore.getItemAsync(USER_KEY),
+          getStoredItem(TOKEN_KEY),
+          getStoredItem(USER_KEY),
         ]);
         if (savedToken && savedUser) {
           const parsedUser = JSON.parse(savedUser) as User;
@@ -120,8 +141,8 @@ export default function App() {
             await loadDashboard(savedToken, parsedUser);
           } catch (error) {
             if (error instanceof ApiError && error.status === 401) {
-              await SecureStore.deleteItemAsync(TOKEN_KEY);
-              await SecureStore.deleteItemAsync(USER_KEY);
+              await deleteStoredItem(TOKEN_KEY);
+              await deleteStoredItem(USER_KEY);
               setToken(null);
               setUser(null);
             } else {
@@ -130,8 +151,8 @@ export default function App() {
           }
         }
       } catch {
-        await SecureStore.deleteItemAsync(TOKEN_KEY);
-        await SecureStore.deleteItemAsync(USER_KEY);
+        await deleteStoredItem(TOKEN_KEY);
+        await deleteStoredItem(USER_KEY);
       } finally {
         setLoading(false);
       }
@@ -147,8 +168,8 @@ export default function App() {
         { email: email.trim(), password },
       );
       const profile = result.user ?? { uid: result.uid, email: result.email };
-      await SecureStore.setItemAsync(TOKEN_KEY, result.id_token);
-      await SecureStore.setItemAsync(USER_KEY, JSON.stringify(profile));
+      await setStoredItem(TOKEN_KEY, result.id_token);
+      await setStoredItem(USER_KEY, JSON.stringify(profile));
       setToken(result.id_token);
       setUser(profile);
       await loadDashboard(result.id_token, profile);
@@ -190,7 +211,7 @@ export default function App() {
       const profile = result.user;
       setNeedsOnboarding(false);
       setUser(profile);
-      await SecureStore.setItemAsync(USER_KEY, JSON.stringify(profile));
+      await setStoredItem(USER_KEY, JSON.stringify(profile));
       await loadDashboard(token, profile);
     } catch (error) {
       Alert.alert('Could not save your profile', error instanceof Error ? error.message : 'Please check the form and try again.');
@@ -219,8 +240,8 @@ export default function App() {
   };
 
   const signOut = async () => {
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
-    await SecureStore.deleteItemAsync(USER_KEY);
+    await deleteStoredItem(TOKEN_KEY);
+    await deleteStoredItem(USER_KEY);
     setToken(null);
     setUser(null);
     setDailyLog({});

@@ -5,7 +5,10 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     FIREBASE_WEB_API_KEY: str = ""
     FIREBASE_CREDENTIALS_PATH: str = "config/serviceAccountKey.json"
-    MOBILE_CORS_ORIGINS: str = ""
+    MOBILE_CORS_ORIGINS: str = (
+        "http://localhost:8081,http://localhost:8082,"
+        "http://127.0.0.1:8081,http://127.0.0.1:8082"
+    )
 
     class Config:
         env_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
