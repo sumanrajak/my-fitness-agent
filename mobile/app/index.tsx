@@ -74,7 +74,7 @@ type DailyLog = {
   weight?: number;
   activity_description?: string;
   went_to_gym?: boolean;
-  logs?: Array<{ meal_type?: string; input_text?: string; calories?: number; protein?: number; fiber?: number; carbs?: number }>;
+  logs?: Array<{ meal_type?: string; input_text?: string; breakdown?: string; calories?: number; protein?: number; fiber?: number; carbs?: number }>;
 };
 
 type Tab = 'Today' | 'Trends' | 'Reports' | 'Agent' | 'Plan';
@@ -150,6 +150,7 @@ export default function App() {
   const [editingMeal, setEditingMeal] = useState<number | null>(null);
   const [editMealText, setEditMealText] = useState('');
   const [editMealCalories, setEditMealCalories] = useState('');
+  const [expandedMealDetails, setExpandedMealDetails] = useState<Record<number, boolean>>({});
 
   const loadDashboard = async (activeToken: string, activeUser: User, date = selectedDate) => {
     const result = await apiRequest<{ onboarding_required: boolean; user: User | null; daily_log: DailyLog }>(
@@ -614,7 +615,16 @@ export default function App() {
             {!dailyLog.logs?.length && <Text style={styles.muted}>No meals logged for this day yet.</Text>}
             {dailyLog.logs?.map((item, index) => <View key={`${item.input_text}-${index}`} style={styles.mealRow}>
               {editingMeal === index ? <View style={styles.editMealBox}><TextInput value={editMealText} onChangeText={setEditMealText} style={styles.input} /><TextInput keyboardType="number-pad" value={editMealCalories} onChangeText={setEditMealCalories} style={styles.input} /><View style={styles.inputRow}><SmallAction title="Save" onPress={() => void saveEditedMeal(index)} /><SmallAction title="Cancel" onPress={() => setEditingMeal(null)} /></View></View> : <>
-                <View style={styles.mealCopy}><Text style={styles.mealTitle}>{item.input_text ?? 'Meal'}</Text><Text style={styles.muted}>{item.meal_type ?? 'meal'} · P {item.protein ?? 0}g · F {item.fiber ?? 0}g · C {item.carbs ?? 0}g</Text></View>
+                <View style={styles.mealCopy}>
+                  <Text style={styles.mealTitle}>{item.input_text ?? 'Meal'}</Text>
+                  <Text style={styles.muted}>{item.meal_type ?? 'meal'} · P {item.protein ?? 0}g · F {item.fiber ?? 0}g · C {item.carbs ?? 0}g</Text>
+                  {!!item.breakdown && <>
+                    <Pressable onPress={() => setExpandedMealDetails((previous) => ({ ...previous, [index]: !previous[index] }))} style={styles.aiDetailsButton}>
+                      <Text style={styles.aiDetailsButtonText}>{expandedMealDetails[index] ? 'Hide AI estimate' : 'View AI estimate'}</Text>
+                    </Pressable>
+                    {expandedMealDetails[index] && <View style={styles.aiBreakdown}><Text style={styles.aiBreakdownTitle}>AI itemized estimate</Text><Text style={styles.aiBreakdownText}>{item.breakdown}</Text></View>}
+                  </>}
+                </View>
                 <View style={styles.mealActions}><Text style={styles.mealCalories}>{item.calories ?? 0} kcal</Text><View style={styles.inputRow}><SmallAction title="Edit" onPress={() => { setEditingMeal(index); setEditMealText(item.input_text ?? ''); setEditMealCalories(String(item.calories ?? 0)); }} /><SmallAction title="Delete" onPress={() => void deleteMeal(index)} /></View></View>
               </>}
             </View>)}
@@ -829,5 +839,10 @@ const styles = StyleSheet.create({
   mealRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopColor: '#30392c', borderTopWidth: 1, paddingVertical: 13 },
   mealCopy: { flex: 1, paddingRight: 10 },
   mealTitle: { color: '#f4f4ed', fontSize: 14, fontWeight: '600', marginBottom: 4 },
+  aiDetailsButton: { alignSelf: 'flex-start', marginTop: 7, paddingVertical: 5, paddingHorizontal: 9, backgroundColor: '#293126', borderRadius: 8 },
+  aiDetailsButtonText: { color: '#b9f36b', fontSize: 11, fontWeight: '700' },
+  aiBreakdown: { marginTop: 8, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#35452a', backgroundColor: '#11160f' },
+  aiBreakdownTitle: { color: '#b9f36b', fontSize: 10, letterSpacing: 1, fontWeight: '800', marginBottom: 5 },
+  aiBreakdownText: { color: '#d8ddd2', fontSize: 12, lineHeight: 18 },
   mealCalories: { color: '#b9f36b', fontSize: 13, fontWeight: '700' },
 });
