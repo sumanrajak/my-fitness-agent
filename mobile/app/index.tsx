@@ -1,7 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
-import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
-import Markdown from 'react-native-markdown-display';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -77,7 +76,7 @@ type DailyLog = {
   logs?: Array<{ meal_type?: string; input_text?: string; breakdown?: string; calories?: number; protein?: number; fiber?: number; carbs?: number }>;
 };
 
-type Tab = 'Today' | 'Trends' | 'Reports' | 'Agent' | 'Plan';
+type Tab = 'Today' | 'Trends' | 'Reports' | 'Plan';
 type TrendDay = { date: string; weight?: number | null; calories: number; steps: number; exercise_minutes: number; went_to_gym: boolean };
 
 class ApiError extends Error {
@@ -140,13 +139,7 @@ export default function App() {
   const [weeklyReport, setWeeklyReport] = useState<any>(null);
   const [review, setReview] = useState<any>(null);
   const [consistencyReview, setConsistencyReview] = useState<any>(null);
-  const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
-  const [chatInput, setChatInput] = useState('');
   const [reanalysisHistory, setReanalysisHistory] = useState<any[]>([]);
-  const [fridgeItems, setFridgeItems] = useState('');
-  const [mealRecommendation, setMealRecommendation] = useState<any>(null);
-  const [cravingNote, setCravingNote] = useState('');
-  const [cravingSupport, setCravingSupport] = useState<any>(null);
   const [editingMeal, setEditingMeal] = useState<number | null>(null);
   const [editMealText, setEditMealText] = useState('');
   const [editMealCalories, setEditMealCalories] = useState('');
@@ -402,54 +395,6 @@ export default function App() {
     setReanalysisHistory(result.history);
   };
 
-  const askFitnessCoach = async () => {
-    if (!token || !user || !chatInput.trim()) return;
-    const messages = [...chatMessages, { role: 'user' as const, content: chatInput.trim() }];
-    const requestMessages = messages.slice(-12);
-    if (requestMessages[0]?.role === 'assistant') requestMessages.shift();
-    setChatMessages([...messages, { role: 'assistant', content: '' }]);
-    setChatInput('');
-    setBusy(true);
-    try {
-      const response = await expoFetch(`${API_URL}/api/mobile/fitness-chat/stream`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
-        body: JSON.stringify({ uid: user.uid, messages: requestMessages }),
-      });
-      if (!response.ok || !response.body) {
-        const detail = await response.json().catch(() => ({}));
-        throw new ApiError(detail.detail ?? 'Fitness Coach could not respond.', response.status);
-      }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let fullReply = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split('\n\n');
-        buffer = events.pop() ?? '';
-        for (const rawEvent of events) {
-          const data = rawEvent.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
-          if (!data) continue;
-          const eventData = JSON.parse(data) as { text?: string; error?: string };
-          if (eventData.error) throw new Error(eventData.error);
-          if (eventData.text) {
-            fullReply += eventData.text;
-            setChatMessages([...messages, { role: 'assistant', content: fullReply }]);
-          }
-        }
-      }
-      if (!fullReply) throw new Error('The Fitness Agent returned an empty response. Please try again.');
-    } catch (error) {
-      console.error('[fitness-agent-sse]', error);
-      setChatMessages(messages);
-      Alert.alert('Fitness Agent error', error instanceof Error ? error.message : 'Please try again.');
-    }
-    finally { setBusy(false); }
-  };
-
   const generateProgressReview = async () => {
     if (!token) return;
     setBusy(true);
@@ -463,22 +408,6 @@ export default function App() {
     setBusy(true);
     try { setConsistencyReview(await apiRequest('/api/mobile/consistency-review', token)); }
     catch (error) { Alert.alert('Review unavailable', error instanceof Error ? error.message : 'Please try again.'); }
-    finally { setBusy(false); }
-  };
-
-  const getMealRecommendation = async () => {
-    if (!token) return;
-    setBusy(true);
-    try { setMealRecommendation(await apiRequest('/api/mobile/meal-recommendation', token, { date: selectedDate, fridge_items: fridgeItems })); }
-    catch (error) { Alert.alert('Recommendation unavailable', error instanceof Error ? error.message : 'Please try again.'); }
-    finally { setBusy(false); }
-  };
-
-  const getCravingSupport = async () => {
-    if (!token) return;
-    setBusy(true);
-    try { setCravingSupport(await apiRequest('/api/mobile/craving-support', token, { note: cravingNote })); }
-    catch (error) { Alert.alert('Support unavailable', error instanceof Error ? error.message : 'Please try again.'); }
     finally { setBusy(false); }
   };
 
@@ -565,9 +494,9 @@ export default function App() {
       <StatusBar style="light" />
       <View style={styles.headerBar}>
         <View><Text style={styles.eyebrow}>AURA FITNESS</Text><Text style={styles.greeting}>Hey, {user.email.split('@')[0]}</Text></View>
-        <Pressable onPress={signOut}><Text style={styles.signOut}>Sign out</Text></Pressable>
+        <View style={styles.headerActions}><Pressable onPress={() => router.push('/fitness-agent')} style={styles.coachHeaderButton}><Text style={styles.coachHeaderButtonText}>✦ Fitness Coach</Text></Pressable><Pressable onPress={signOut}><Text style={styles.signOut}>Sign out</Text></Pressable></View>
       </View>
-      <View style={styles.tabBar}>{(['Today', 'Trends', 'Reports', 'Agent', 'Plan'] as Tab[]).map((item) => <TabButton key={item} label={item} selected={tab === item} onPress={() => setTab(item)} />)}</View>
+      <View style={styles.tabBar}>{(['Today', 'Trends', 'Reports', 'Plan'] as Tab[]).map((item) => <TabButton key={item} label={item} selected={tab === item} onPress={() => setTab(item)} />)}</View>
       <ScrollView contentContainerStyle={styles.dashboardContent} keyboardShouldPersistTaps="handled">
         {tab === 'Today' && <>
           <View style={styles.dateNavigator}>
@@ -655,20 +584,6 @@ export default function App() {
           </>}
         </>}
 
-        {tab === 'Agent' && <>
-          <Text style={styles.titleSmall}>Fitness Agent</Text><Text style={styles.muted}>Your personal coach · grounded in your profile and recent progress.</Text>
-          <View style={styles.card}>{chatMessages.map((message, index) => <View key={index} style={[styles.chatBubble, message.role === 'user' ? styles.userBubble : styles.coachBubble]}>{message.role === 'assistant' ? <Markdown style={markdownStyles}>{message.content || (busy ? 'Thinking…' : '')}</Markdown> : <Text style={styles.chatText}>{message.content}</Text>}</View>)}
-            <TextInput multiline value={chatInput} onChangeText={setChatInput} placeholder="Ask your fitness coach…" placeholderTextColor="#81887f" style={[styles.input, styles.multiline]} />
-            <PrimaryButton title={busy ? 'Coach is responding…' : 'Send message'} onPress={askFitnessCoach} disabled={busy || !chatInput.trim()} />
-            {busy && <Text style={styles.streamingLabel}>Receiving live response…</Text>}
-          </View>
-          <View style={styles.card}><Text style={styles.sectionTitle}>Meal idea for today</Text><TextInput value={fridgeItems} onChangeText={setFridgeItems} placeholder="What's in your fridge? (optional)" placeholderTextColor="#81887f" style={styles.input} /><PrimaryButton title="Recommend a meal" onPress={getMealRecommendation} disabled={busy} />{!!mealRecommendation && <InfoCard title="Suggested meal" data={mealRecommendation.recommendation} />}</View>
-          {user.email.toLowerCase().includes('suman') && <>
-            <View style={styles.card}><Text style={styles.sectionTitle}>Craving support</Text><TextInput value={cravingNote} onChangeText={setCravingNote} placeholder="What are you feeling right now?" placeholderTextColor="#81887f" style={styles.input} /><PrimaryButton title="Get support" onPress={getCravingSupport} disabled={busy} />{!!cravingSupport && <InfoCard title={cravingSupport.headline} data={cravingSupport} />}</View>
-            <View style={styles.card}><Text style={styles.sectionTitle}>Athlete Buddy</Text><Text style={styles.muted}>Private habits, resilience and athlete-identity coaching.</Text><PrimaryButton title="Chat with Athlete Buddy" onPress={() => setChatMessages([{ role: 'user', content: 'Check in on my progress and help me stay consistent today.' }])} /></View>
-          </>}
-        </>}
-
         {tab === 'Plan' && <>
           <Text style={styles.titleSmall}>Your plan</Text><Text style={styles.muted}>Update calorie targets, goals and journey milestones.</Text>
           <View style={styles.card}><Text style={styles.sectionTitle}>Daily calorie target</Text><TextInput keyboardType="number-pad" value={targetCalories} onChangeText={setTargetCalories} style={styles.input} /><PrimaryButton title="Save target" onPress={updateTarget} disabled={busy || !targetCalories} /></View>
@@ -721,27 +636,6 @@ function InfoCard({ title, data }: { title: string; data: any }) {
   return <View style={styles.insightCard}><Text style={styles.sectionTitle}>{title}</Text>{typeof data === 'string' ? <Text style={styles.insightText}>{data}</Text> : Object.entries(data ?? {}).map(([key, value]) => <View key={key} style={styles.infoRow}><Text style={styles.infoKey}>{key.replaceAll('_', ' ')}</Text><Text style={styles.insightText}>{Array.isArray(value) ? value.map(String).join(' · ') : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '')}</Text></View>)}</View>;
 }
 
-const markdownStyles = {
-  body: { color: '#f4f4ed', fontSize: 14, lineHeight: 21 },
-  paragraph: { color: '#f4f4ed', marginTop: 0, marginBottom: 10 },
-  heading1: { color: '#b9f36b', fontSize: 22, fontWeight: '800' as const, marginTop: 5, marginBottom: 9 },
-  heading2: { color: '#b9f36b', fontSize: 19, fontWeight: '800' as const, marginTop: 4, marginBottom: 8 },
-  heading3: { color: '#d9f6b8', fontSize: 16, fontWeight: '700' as const, marginTop: 4, marginBottom: 7 },
-  strong: { color: '#ffffff', fontWeight: '800' as const },
-  em: { color: '#d8ddd2', fontStyle: 'italic' as const },
-  bullet_list: { marginVertical: 5 },
-  ordered_list: { marginVertical: 5 },
-  list_item: { marginVertical: 3 },
-  bullet_list_icon: { color: '#b9f36b', marginRight: 7 },
-  ordered_list_icon: { color: '#b9f36b', marginRight: 7 },
-  blockquote: { backgroundColor: '#1a2018', borderLeftColor: '#b9f36b', borderLeftWidth: 3, paddingHorizontal: 10, marginVertical: 6 },
-  code_inline: { color: '#d9f6b8', backgroundColor: '#293126', borderRadius: 4, paddingHorizontal: 4 },
-  code_block: { color: '#d9f6b8', backgroundColor: '#0b0e0a', borderRadius: 8, padding: 10 },
-  fence: { color: '#d9f6b8', backgroundColor: '#0b0e0a', borderRadius: 8, padding: 10 },
-  link: { color: '#b9f36b', textDecorationLine: 'underline' as const },
-  hr: { backgroundColor: '#35452a', height: 1, marginVertical: 10 },
-};
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: '#10140f' },
@@ -749,6 +643,9 @@ const styles = StyleSheet.create({
   authContent: { flexGrow: 1, justifyContent: 'center', padding: 26 },
   dashboardContent: { padding: 22, paddingBottom: 44 },
   headerBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingTop: 12, paddingBottom: 6 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  coachHeaderButton: { backgroundColor: '#293126', borderColor: '#3a4b30', borderWidth: 1, borderRadius: 11, paddingVertical: 8, paddingHorizontal: 10 },
+  coachHeaderButtonText: { color: '#b9f36b', fontSize: 11, fontWeight: '800' },
   tabBar: { flexDirection: 'row', marginHorizontal: 16, marginTop: 5, marginBottom: 4, padding: 4, backgroundColor: '#1a2018', borderRadius: 14 },
   tabButton: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 11 },
   tabButtonSelected: { backgroundColor: '#b9f36b' },

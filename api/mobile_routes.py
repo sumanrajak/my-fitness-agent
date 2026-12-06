@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 import json
 import logging
+from uuid import uuid4
 
 import requests
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -514,6 +515,7 @@ def fitness_chat(payload: ChatRequest, uid: str = Depends(authenticated_uid)):
 
 @router.post("/fitness-chat/stream")
 def fitness_chat_stream(payload: ChatRequest, uid: str = Depends(authenticated_uid)):
+    request_id = str(uuid4())
     if payload.uid != uid:
         raise HTTPException(status_code=403, detail="Chat user does not match the authenticated account.")
     messages = [message.model_dump() for message in payload.messages]
@@ -539,17 +541,30 @@ def fitness_chat_stream(payload: ChatRequest, uid: str = Depends(authenticated_u
 
     def event_stream():
         try:
-            for text in stream_fitness_chat(user, history, recent, messages):
+            for text in stream_fitness_chat(user, history, recent, messages, request_id=request_id):
                 yield f"data: {json.dumps({'text': text}, ensure_ascii=False)}\n\n"
             yield "event: done\ndata: {}\n\n"
-        except Exception:
-            logger.exception("Fitness coach SSE stream failed for authenticated user")
-            yield f"event: error\ndata: {json.dumps({'error': 'Fitness Coach is temporarily unavailable.'})}\n\n"
+        except Exception as exc:
+            error_code = "FITNESS_COACH_INTERRUPTED" if "FITNESS_COACH_INTERRUPTED" in str(exc) else "FITNESS_COACH_UNAVAILABLE"
+            logger.exception(
+                "Fitness coach SSE stream failed request_id=%s code=%s error_type=%s",
+                request_id,
+                error_code,
+                type(exc).__name__,
+            )
+            yield (
+                "event: error\n"
+                f"data: {json.dumps({'code': error_code, 'message': str(exc), 'request_id': request_id})}\n\n"
+            )
 
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "X-Request-ID": request_id,
+        },
     )
 
 

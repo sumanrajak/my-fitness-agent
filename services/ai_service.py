@@ -1,4 +1,5 @@
 import json
+import logging
 # pyrefly: ignore [missing-import]
 from google import genai
 # pyrefly: ignore [missing-import]
@@ -8,6 +9,7 @@ from utils.fitness_math import compute_calorie_plan
 from schemas.ai import CoachInsight, FoodEstimation, ProgressReport, ConsistencyReview, CravingSupport, MealRecommendation, WeeklyAnalysis
 
 client = genai.Client(api_key=settings.GEMINI_API_KEY)
+logger = logging.getLogger(__name__)
 
 FALLBACK_MODELS = [
  
@@ -105,7 +107,13 @@ def _build_fitness_chat_context(user_data: dict, reanalysis_history: list, recen
     }
 
 
-def stream_fitness_chat(user_data: dict, reanalysis_history: list, recent_logs: list, messages: list):
+def stream_fitness_chat(
+    user_data: dict,
+    reanalysis_history: list,
+    recent_logs: list,
+    messages: list,
+    request_id: str | None = None,
+):
     """Stream a health and weight-management answer grounded in the user's own records."""
     fitness_context = _build_fitness_chat_context(user_data, reanalysis_history, recent_logs)
     coach_models = [settings.FITNESS_COACH_MODEL] + [
@@ -169,10 +177,21 @@ Recent daily tracking records, newest first, covering up to the last 7 days (JSO
             return
         except Exception as exc:
             if emitted_chunk:
-                raise RuntimeError("The fitness coach stream was interrupted.") from exc
+                logger.exception(
+                    "Fitness coach stream interrupted model=%s request_id=%s",
+                    model,
+                    request_id or "unavailable",
+                )
+                raise RuntimeError(f"FITNESS_COACH_INTERRUPTED: {type(exc).__name__}") from exc
             last_error = exc
-            print(f"Gemini streaming model {model} failed: {exc}")
-    raise RuntimeError("The fitness coach is temporarily unavailable.") from last_error
+            logger.warning(
+                "Fitness coach model attempt failed model=%s request_id=%s error_type=%s",
+                model,
+                request_id or "unavailable",
+                type(exc).__name__,
+            )
+    error_type = type(last_error).__name__ if last_error else "UnknownError"
+    raise RuntimeError(f"FITNESS_COACH_UNAVAILABLE: {error_type}") from last_error
 
 def stream_athlete_buddy_chat(
     user_data: dict,
