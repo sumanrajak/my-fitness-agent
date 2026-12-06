@@ -49,6 +49,14 @@ type User = {
   target_calories?: number;
   maintenance_calories?: number;
   insights_summary?: string;
+  age?: number;
+  sex?: string;
+  height?: number;
+  activity_level?: string;
+  context?: string;
+  timeline?: string;
+  journey_start_date?: string;
+  weight_predictions?: Array<{ week: number; date: string; weight: number; milestone_note: string }>;
 };
 
 type DailyLog = {
@@ -56,8 +64,13 @@ type DailyLog = {
   steps?: number;
   exercise_minutes?: number;
   weight?: number;
-  logs?: Array<{ meal_type?: string; input_text?: string; calories?: number }>;
+  activity_description?: string;
+  went_to_gym?: boolean;
+  logs?: Array<{ meal_type?: string; input_text?: string; calories?: number; protein?: number; fiber?: number; carbs?: number }>;
 };
+
+type Tab = 'Today' | 'Trends' | 'Reports' | 'Coach' | 'Plan';
+type TrendDay = { date: string; weight?: number | null; calories: number; steps: number; exercise_minutes: number; went_to_gym: boolean };
 
 class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -65,10 +78,10 @@ class ApiError extends Error {
   }
 }
 
-async function apiRequest<T>(path: string, token?: string, body?: unknown): Promise<T> {
+async function apiRequest<T>(path: string, token?: string, body?: unknown, method?: 'GET' | 'POST' | 'PUT' | 'DELETE'): Promise<T> {
   if (!API_URL) throw new Error('Set EXPO_PUBLIC_API_URL in mobile/.env.local first.');
   const response = await fetch(`${API_URL}${path}`, {
-    method: body ? 'POST' : 'GET',
+    method: method ?? (body ? 'POST' : 'GET'),
     headers: {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -95,6 +108,7 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [food, setFood] = useState('');
+  const [mealType, setMealType] = useState('breakfast');
   const [weight, setWeight] = useState('');
   const [steps, setSteps] = useState('');
   const [exercise, setExercise] = useState('');
@@ -103,12 +117,34 @@ export default function App() {
   const [sex, setSex] = useState('');
   const [height, setHeight] = useState('');
   const [targetWeight, setTargetWeight] = useState('');
-  const [activityLevel, setActivityLevel] = useState('moderate');
+  const [activityLevel, setActivityLevel] = useState('moderately active');
   const [timeline, setTimeline] = useState('12 weeks');
+  const [selectedDate, setSelectedDate] = useState(todayString());
+  const [activityDescription, setActivityDescription] = useState('');
+  const [wentToGym, setWentToGym] = useState(false);
+  const [targetCalories, setTargetCalories] = useState('');
+  const [tab, setTab] = useState<Tab>('Today');
+  const [trendDays, setTrendDays] = useState(14);
+  const [reportStartDate, setReportStartDate] = useState('');
+  const [reportEndDate, setReportEndDate] = useState('');
+  const [trendSeries, setTrendSeries] = useState<TrendDay[]>([]);
+  const [weeklyReport, setWeeklyReport] = useState<any>(null);
+  const [review, setReview] = useState<any>(null);
+  const [consistencyReview, setConsistencyReview] = useState<any>(null);
+  const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [reanalysisHistory, setReanalysisHistory] = useState<any[]>([]);
+  const [fridgeItems, setFridgeItems] = useState('');
+  const [mealRecommendation, setMealRecommendation] = useState<any>(null);
+  const [cravingNote, setCravingNote] = useState('');
+  const [cravingSupport, setCravingSupport] = useState<any>(null);
+  const [editingMeal, setEditingMeal] = useState<number | null>(null);
+  const [editMealText, setEditMealText] = useState('');
+  const [editMealCalories, setEditMealCalories] = useState('');
 
-  const loadDashboard = async (activeToken: string, activeUser: User) => {
+  const loadDashboard = async (activeToken: string, activeUser: User, date = selectedDate) => {
     const result = await apiRequest<{ onboarding_required: boolean; user: User | null; daily_log: DailyLog }>(
-      `/api/mobile/dashboard?date=${todayString()}`,
+      `/api/mobile/dashboard?date=${date}`,
       activeToken,
     );
     if (result.onboarding_required || !result.user) {
@@ -123,6 +159,15 @@ export default function App() {
     setWeight(String(result.daily_log?.weight ?? profile.current_weight ?? profile.weight ?? ''));
     setSteps(String(result.daily_log?.steps ?? ''));
     setExercise(String(result.daily_log?.exercise_minutes ?? ''));
+    setActivityDescription(String(result.daily_log?.activity_description ?? ''));
+    setWentToGym(Boolean(result.daily_log?.went_to_gym));
+    setTargetCalories(String(profile.target_calories ?? ''));
+    setAge(String(profile.age ?? ''));
+    setSex(String(profile.sex ?? ''));
+    setHeight(String(profile.height ?? ''));
+    setTargetWeight(String(profile.target_weight ?? ''));
+    setActivityLevel(profile.activity_level ?? 'moderately active');
+    setTimeline(profile.timeline ?? '12 weeks');
     await setStoredItem(USER_KEY, JSON.stringify(profile));
   };
 
@@ -185,9 +230,9 @@ export default function App() {
     setBusy(true);
     try {
       const result = await apiRequest<{ daily_log: DailyLog }>(
-        '/api/mobile/meals', token, { date: todayString(), meal_type: 'meal', food_description: food.trim() },
+        '/api/mobile/meals', token, { date: selectedDate, meal_type: mealType, food_description: food.trim() },
       );
-      setDailyLog(result.daily_log);
+      await loadDashboard(token, user!, selectedDate);
       setFood('');
       Alert.alert('Meal added', 'Your meal estimate has been saved.');
     } catch (error) {
@@ -212,7 +257,7 @@ export default function App() {
       setNeedsOnboarding(false);
       setUser(profile);
       await setStoredItem(USER_KEY, JSON.stringify(profile));
-      await loadDashboard(token, profile);
+      await loadDashboard(token, profile, selectedDate);
     } catch (error) {
       Alert.alert('Could not save your profile', error instanceof Error ? error.message : 'Please check the form and try again.');
     } finally {
@@ -226,17 +271,163 @@ export default function App() {
     try {
       const result = await apiRequest<{ daily_log: DailyLog }>(
         '/api/mobile/checkin', token, {
-          date: todayString(), weight: Number(weight), steps: Number(steps) || 0,
-          exercise_minutes: Number(exercise) || 0, activity_description: '', went_to_gym: false,
+          date: selectedDate, weight: Number(weight), steps: Number(steps) || 0,
+          exercise_minutes: Number(exercise) || 0, activity_description: activityDescription, went_to_gym: wentToGym,
         },
       );
-      setDailyLog(result.daily_log);
+      await loadDashboard(token, user!, selectedDate);
       Alert.alert('Saved', 'Your daily check-in is up to date.');
     } catch (error) {
       Alert.alert('Could not save check-in', error instanceof Error ? error.message : 'Please try again.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const moveDate = async (offset: number) => {
+    const date = new Date(`${selectedDate}T12:00:00`);
+    date.setDate(date.getDate() + offset);
+    const next = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    setSelectedDate(next);
+    if (token && user) await loadDashboard(token, user, next);
+  };
+
+  const saveEditedMeal = async (index: number) => {
+    if (!token) return;
+    setBusy(true);
+    try {
+      await apiRequest(`/api/mobile/daily-log/${selectedDate}/meals/${index}`, token, {
+        input_text: editMealText, calories: Number(editMealCalories),
+      }, 'PUT');
+      setEditingMeal(null);
+      await loadDashboard(token, user!, selectedDate);
+    } catch (error) {
+      Alert.alert('Could not edit meal', error instanceof Error ? error.message : 'Please try again.');
+    } finally { setBusy(false); }
+  };
+
+  const deleteMeal = async (index: number) => {
+    if (!token) return;
+    setBusy(true);
+    try {
+      await apiRequest(`/api/mobile/daily-log/${selectedDate}/meals/${index}`, token, undefined, 'DELETE');
+      await loadDashboard(token, user!, selectedDate);
+    } catch (error) {
+      Alert.alert('Could not delete meal', error instanceof Error ? error.message : 'Please try again.');
+    } finally { setBusy(false); }
+  };
+
+  const updateTarget = async () => {
+    if (!token) return;
+    setBusy(true);
+    try {
+      await apiRequest('/api/mobile/target-calories', token, { target_calories: Number(targetCalories) }, 'PUT');
+      await loadDashboard(token, user!, selectedDate);
+    } catch (error) { Alert.alert('Could not update target', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
+  };
+
+  const submitReanalysis = async () => {
+    if (!token || !user) return;
+    setBusy(true);
+    try {
+      const result = await apiRequest<{ user: User }>('/api/mobile/reanalysis', token, {
+        age: Number(age), sex, height: Number(height), weight: Number(weight),
+        target_weight: Number(targetWeight), activity_level: activityLevel,
+        context: user.context ?? '', timeline,
+      });
+      setUser(result.user);
+      await setStoredItem(USER_KEY, JSON.stringify(result.user));
+      await loadDashboard(token, result.user, selectedDate);
+      Alert.alert('Plan updated', 'Your goal analysis and predictions are refreshed.');
+    } catch (error) { Alert.alert('Could not update plan', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
+  };
+
+  const startJourney = async () => {
+    if (!token) return;
+    setBusy(true);
+    try {
+      await apiRequest('/api/mobile/journey/start', token, { start_date: selectedDate });
+      await loadDashboard(token, user!, selectedDate);
+      Alert.alert('Journey started', `Your start date is ${selectedDate}.`);
+    } catch (error) { Alert.alert('Could not start journey', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
+  };
+
+  const loadTrends = async () => {
+    if (!token) return;
+    const end = new Date(`${reportEndDate || selectedDate}T12:00:00`);
+    const start = new Date(end);
+    if (reportStartDate) {
+      const chosenStart = new Date(`${reportStartDate}T12:00:00`);
+      start.setTime(chosenStart.getTime());
+    } else {
+      start.setDate(start.getDate() - trendDays + 1);
+    }
+    const fmt = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const result = await apiRequest<{ series: TrendDay[] }>(`/api/mobile/trends?start_date=${fmt(start)}&end_date=${fmt(end)}`, token);
+    setTrendSeries(result.series);
+  };
+
+  const loadWeeklyReport = async () => {
+    if (!token) return;
+    const end = new Date(`${reportEndDate || selectedDate}T12:00:00`);
+    const start = new Date(end); start.setDate(start.getDate() - 6);
+    if (reportStartDate) start.setTime(new Date(`${reportStartDate}T12:00:00`).getTime());
+    const fmt = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    setWeeklyReport(await apiRequest(`/api/mobile/weekly-report?start_date=${fmt(start)}&end_date=${fmt(end)}`, token));
+  };
+
+  const loadReanalysisHistory = async () => {
+    if (!token) return;
+    const result = await apiRequest<{ history: any[] }>('/api/mobile/reanalysis-history', token);
+    setReanalysisHistory(result.history);
+  };
+
+  const askFitnessCoach = async () => {
+    if (!token || !user || !chatInput.trim()) return;
+    const messages = [...chatMessages, { role: 'user' as const, content: chatInput.trim() }];
+    setChatMessages(messages);
+    setChatInput('');
+    setBusy(true);
+    try {
+      const result = await apiRequest<{ reply: string }>('/api/mobile/fitness-chat', token, { uid: user.uid, messages });
+      setChatMessages([...messages, { role: 'assistant', content: result.reply }]);
+    } catch (error) { Alert.alert('Coach unavailable', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
+  };
+
+  const generateProgressReview = async () => {
+    if (!token) return;
+    setBusy(true);
+    try { setReview(await apiRequest(`/api/mobile/progress-review?date=${selectedDate}`, token)); }
+    catch (error) { Alert.alert('Review unavailable', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
+  };
+
+  const generateConsistencyReview = async () => {
+    if (!token) return;
+    setBusy(true);
+    try { setConsistencyReview(await apiRequest('/api/mobile/consistency-review', token)); }
+    catch (error) { Alert.alert('Review unavailable', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
+  };
+
+  const getMealRecommendation = async () => {
+    if (!token) return;
+    setBusy(true);
+    try { setMealRecommendation(await apiRequest('/api/mobile/meal-recommendation', token, { date: selectedDate, fridge_items: fridgeItems })); }
+    catch (error) { Alert.alert('Recommendation unavailable', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
+  };
+
+  const getCravingSupport = async () => {
+    if (!token) return;
+    setBusy(true);
+    try { setCravingSupport(await apiRequest('/api/mobile/craving-support', token, { note: cravingNote })); }
+    catch (error) { Alert.alert('Support unavailable', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setBusy(false); }
   };
 
   const signOut = async () => {
@@ -298,7 +489,7 @@ export default function App() {
               </View>
               <TextInput keyboardType="decimal-pad" placeholder="Target weight (kg)" placeholderTextColor="#81887f" value={targetWeight} onChangeText={setTargetWeight} style={styles.input} />
               <Text style={styles.fieldLabel}>Activity level</Text>
-              <View style={styles.choiceRow}>{['low', 'moderate', 'high'].map((level) => <Choice key={level} label={level} selected={activityLevel === level} onPress={() => setActivityLevel(level)} />)}</View>
+              <View style={styles.choiceRow}>{['sedentary', 'lightly active', 'moderately active', 'very active'].map((level) => <Choice key={level} label={level} selected={activityLevel === level} onPress={() => setActivityLevel(level)} />)}</View>
               <Text style={styles.fieldLabel}>Goal timeline</Text>
               <View style={styles.choiceRow}>{['8 weeks', '12 weeks', '6 months'].map((period) => <Choice key={period} label={period} selected={timeline === period} onPress={() => setTimeline(period)} />)}</View>
               <PrimaryButton title="Create my plan" onPress={submitOnboarding} disabled={busy || !age || !sex || !height || !weight || !targetWeight} />
@@ -313,43 +504,108 @@ export default function App() {
   const consumed = dailyLog.total_consumed ?? 0;
   const target = user.target_calories ?? 0;
   const remaining = Math.max(target - consumed, 0);
+  const selectedLabel = new Date(`${selectedDate}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
+      <View style={styles.headerBar}>
+        <View><Text style={styles.eyebrow}>AURA FITNESS</Text><Text style={styles.greeting}>Hey, {user.email.split('@')[0]}</Text></View>
+        <Pressable onPress={signOut}><Text style={styles.signOut}>Sign out</Text></Pressable>
+      </View>
+      <View style={styles.tabBar}>{(['Today', 'Trends', 'Reports', 'Coach', 'Plan'] as Tab[]).map((item) => <TabButton key={item} label={item} selected={tab === item} onPress={() => setTab(item)} />)}</View>
       <ScrollView contentContainerStyle={styles.dashboardContent} keyboardShouldPersistTaps="handled">
-        <View style={styles.header}>
-          <View><Text style={styles.eyebrow}>AURA FITNESS</Text><Text style={styles.greeting}>Today, {new Date().toLocaleDateString('en-US', { weekday: 'long' })}</Text></View>
-          <Pressable onPress={signOut}><Text style={styles.signOut}>Sign out</Text></Pressable>
-        </View>
-        <Text style={styles.welcome}>Keep showing up, {user.email.split('@')[0]}.</Text>
-        <View style={styles.calorieCard}>
-          <Text style={styles.cardLabel}>CALORIES LEFT</Text>
-          <Text style={styles.calorieNumber}>{remaining.toLocaleString()}</Text>
-          <Text style={styles.muted}>{consumed.toLocaleString()} eaten <Text style={styles.dot}>·</Text> {target.toLocaleString()} daily target</Text>
-          <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(target ? consumed / target * 100 : 0, 100)}%` }]} /></View>
-        </View>
-        <View style={styles.statsRow}>
-          <StatCard label="WEIGHT" value={`${dailyLog.weight ?? user.current_weight ?? user.weight ?? '—'}`} unit="kg" />
-          <StatCard label="STEPS" value={`${dailyLog.steps ?? 0}`} unit="steps" />
-        </View>
-        {!!user.insights_summary && <View style={styles.insightCard}><Text style={styles.cardLabel}>YOUR PLAN</Text><Text style={styles.insightText}>{user.insights_summary}</Text></View>}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Quick check-in</Text>
-          <View style={styles.inputRow}>
-            <TextInput keyboardType="decimal-pad" placeholder="Weight (kg)" placeholderTextColor="#81887f" value={weight} onChangeText={setWeight} style={[styles.input, styles.halfInput]} />
-            <TextInput keyboardType="number-pad" placeholder="Steps" placeholderTextColor="#81887f" value={steps} onChangeText={setSteps} style={[styles.input, styles.halfInput]} />
+        {tab === 'Today' && <>
+          <View style={styles.dateNavigator}>
+            <Pressable style={styles.dateArrow} onPress={() => void moveDate(-1)}><Text style={styles.dateArrowText}>‹</Text></Pressable>
+            <View style={styles.dateCenter}><Text style={styles.greeting}>{selectedLabel}</Text><Text style={styles.muted}>{selectedDate === todayString() ? 'Today' : 'Historical log'}</Text></View>
+            <Pressable style={styles.dateArrow} onPress={() => void moveDate(1)}><Text style={styles.dateArrowText}>›</Text></Pressable>
           </View>
-          <TextInput keyboardType="number-pad" placeholder="Exercise minutes" placeholderTextColor="#81887f" value={exercise} onChangeText={setExercise} style={styles.input} />
-          <PrimaryButton title="Save check-in" onPress={saveCheckin} disabled={busy || !weight.trim()} />
-        </View>
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Log a meal</Text>
-          <Text style={styles.muted}>Describe what you ate and AI will estimate the nutrition.</Text>
-          <TextInput multiline placeholder="e.g. oatmeal with banana and a spoon of peanut butter" placeholderTextColor="#81887f" value={food} onChangeText={setFood} style={[styles.input, styles.multiline]} />
-          <PrimaryButton title="Estimate & log meal" onPress={logMeal} disabled={busy || !food.trim()} />
-        </View>
-        {!!dailyLog.logs?.length && <View style={styles.card}><Text style={styles.sectionTitle}>Today's meals</Text>{dailyLog.logs.map((item, index) => <View key={`${item.input_text}-${index}`} style={styles.mealRow}><View style={styles.mealCopy}><Text style={styles.mealTitle}>{item.input_text ?? 'Meal'}</Text><Text style={styles.muted}>{item.meal_type ?? 'meal'}</Text></View><Text style={styles.mealCalories}>{item.calories ?? 0} kcal</Text></View>)}</View>}
+          <View style={styles.dateJumpRow}><Text style={styles.fieldLabel}>Go to date</Text><TextInput value={selectedDate} onChangeText={setSelectedDate} onSubmitEditing={() => void loadDashboard(token, user, selectedDate)} placeholder="YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.dateInput]} /><Pressable style={styles.smallButton} onPress={() => void loadDashboard(token, user, selectedDate)}><Text style={styles.smallButtonText}>Open</Text></Pressable></View>
+          <View style={styles.calorieCard}>
+            <Text style={styles.cardLabel}>CALORIES LEFT</Text>
+            <Text style={styles.calorieNumber}>{remaining.toLocaleString()}</Text>
+            <Text style={styles.darkMuted}>{consumed.toLocaleString()} eaten <Text style={styles.dot}>·</Text> {target.toLocaleString()} daily target</Text>
+            <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(target ? consumed / target * 100 : 0, 100)}%` }]} /></View>
+          </View>
+          <View style={styles.statsRow}><StatCard label="WEIGHT" value={`${dailyLog.weight ?? user.current_weight ?? user.weight ?? '—'}`} unit="kg" /><StatCard label="STEPS" value={`${dailyLog.steps ?? 0}`} unit="steps" /></View>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Daily check-in</Text>
+            <View style={styles.inputRow}><TextInput keyboardType="decimal-pad" placeholder="Weight (kg)" placeholderTextColor="#81887f" value={weight} onChangeText={setWeight} style={[styles.input, styles.halfInput]} /><TextInput keyboardType="number-pad" placeholder="Steps" placeholderTextColor="#81887f" value={steps} onChangeText={setSteps} style={[styles.input, styles.halfInput]} /></View>
+            <TextInput keyboardType="number-pad" placeholder="Exercise minutes" placeholderTextColor="#81887f" value={exercise} onChangeText={setExercise} style={styles.input} />
+            <TextInput placeholder="Activity notes" placeholderTextColor="#81887f" value={activityDescription} onChangeText={setActivityDescription} style={styles.input} />
+            <Pressable onPress={() => setWentToGym(!wentToGym)} style={styles.toggleRow}><Text style={styles.mealTitle}>Went to the gym</Text><Text style={[styles.toggle, wentToGym && styles.toggleOn]}>{wentToGym ? 'YES ✓' : 'NO'}</Text></Pressable>
+            <PrimaryButton title={`Save ${selectedDate} check-in`} onPress={saveCheckin} disabled={busy || !weight.trim()} />
+          </View>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Log a meal</Text><Text style={styles.muted}>Describe what you ate and AI estimates calories and macros.</Text>
+            <View style={styles.choiceRow}>{['breakfast', 'lunch', 'dinner', 'snack'].map((meal) => <Choice key={meal} label={meal} selected={mealType === meal} onPress={() => setMealType(meal)} />)}</View>
+            <TextInput multiline placeholder="e.g. oatmeal with banana and a spoon of peanut butter" placeholderTextColor="#81887f" value={food} onChangeText={setFood} style={[styles.input, styles.multiline]} />
+            <PrimaryButton title="Estimate & log meal" onPress={logMeal} disabled={busy || !food.trim()} />
+          </View>
+          <View style={styles.card}><Text style={styles.sectionTitle}>Meals · {dailyLog.logs?.length ?? 0}</Text>
+            {!dailyLog.logs?.length && <Text style={styles.muted}>No meals logged for this day yet.</Text>}
+            {dailyLog.logs?.map((item, index) => <View key={`${item.input_text}-${index}`} style={styles.mealRow}>
+              {editingMeal === index ? <View style={styles.editMealBox}><TextInput value={editMealText} onChangeText={setEditMealText} style={styles.input} /><TextInput keyboardType="number-pad" value={editMealCalories} onChangeText={setEditMealCalories} style={styles.input} /><View style={styles.inputRow}><SmallAction title="Save" onPress={() => void saveEditedMeal(index)} /><SmallAction title="Cancel" onPress={() => setEditingMeal(null)} /></View></View> : <>
+                <View style={styles.mealCopy}><Text style={styles.mealTitle}>{item.input_text ?? 'Meal'}</Text><Text style={styles.muted}>{item.meal_type ?? 'meal'} · P {item.protein ?? 0}g · F {item.fiber ?? 0}g · C {item.carbs ?? 0}g</Text></View>
+                <View style={styles.mealActions}><Text style={styles.mealCalories}>{item.calories ?? 0} kcal</Text><View style={styles.inputRow}><SmallAction title="Edit" onPress={() => { setEditingMeal(index); setEditMealText(item.input_text ?? ''); setEditMealCalories(String(item.calories ?? 0)); }} /><SmallAction title="Delete" onPress={() => void deleteMeal(index)} /></View></View>
+              </>}
+            </View>)}
+          </View>
+          {!!user.insights_summary && <View style={styles.insightCard}><Text style={styles.cardLabel}>YOUR PLAN</Text><Text style={styles.insightText}>{user.insights_summary}</Text></View>}
+          {!user.journey_start_date && <View style={styles.card}><Text style={styles.sectionTitle}>Ready to begin?</Text><Text style={styles.muted}>Set this selected date as your official journey start.</Text><PrimaryButton title={`Start journey on ${selectedDate}`} onPress={startJourney} disabled={busy} /></View>}
+        </>}
+
+        {tab === 'Trends' && <>
+          <Text style={styles.titleSmall}>Your trends</Text><Text style={styles.muted}>Weight, calorie intake, movement and gym consistency.</Text>
+          <View style={styles.inputRow}><TextInput value={reportStartDate} onChangeText={setReportStartDate} placeholder="Start YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /><TextInput value={reportEndDate} onChangeText={setReportEndDate} placeholder="End YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /></View>
+          <View style={styles.choiceRow}>{[7, 14, 30].map((days) => <Choice key={days} label={`${days} days`} selected={trendDays === days} onPress={() => setTrendDays(days)} />)}</View>
+          <PrimaryButton title="Load trends" onPress={() => void loadTrends()} disabled={busy} />
+          {trendSeries.map((day) => <View key={day.date} style={styles.trendRow}><View style={styles.trendDate}><Text style={styles.mealTitle}>{day.date.slice(5)}</Text><Text style={styles.muted}>{new Date(`${day.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })}</Text></View><View style={styles.trendMetrics}><Text style={styles.trendMetric}>{day.weight != null ? `${day.weight} kg` : '—'}</Text><Text style={styles.trendMetric}>{day.calories} kcal</Text><Text style={styles.trendMetric}>{day.steps} steps</Text><Text style={[styles.gymPill, day.went_to_gym && styles.gymPillOn]}>{day.went_to_gym ? 'GYM ✓' : '·'}</Text></View></View>)}
+          {trendSeries.length > 0 && <View style={styles.card}><Text style={styles.sectionTitle}>Gym calendar</Text><Text style={styles.muted}>Selected period · Green marks gym days</Text><View style={styles.calendarGrid}>{trendSeries.map((day) => <Pressable key={day.date} onPress={() => { setSelectedDate(day.date); setTab('Today'); void loadDashboard(token, user, day.date); }} style={[styles.calendarDay, day.went_to_gym && styles.calendarDayOn]}><Text style={styles.calendarDayText}>{Number(day.date.slice(-2))}</Text></Pressable>)}</View></View>}
+        </>}
+
+        {tab === 'Reports' && <>
+          <Text style={styles.titleSmall}>Reviews & reports</Text><Text style={styles.muted}>AI coaching grounded in your saved check-ins and meal logs.</Text>
+          <View style={styles.inputRow}><TextInput value={reportStartDate} onChangeText={setReportStartDate} placeholder="Start YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /><TextInput value={reportEndDate} onChangeText={setReportEndDate} placeholder="End YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /></View>
+          <PrimaryButton title={`Review ${selectedDate}`} onPress={() => void generateProgressReview()} disabled={busy} />
+          {!!review && <InfoCard title="Daily progress review" data={review} />}
+          <PrimaryButton title="7-day consistency review" onPress={() => void generateConsistencyReview()} disabled={busy} />
+          {!!consistencyReview && <InfoCard title="Consistency" data={consistencyReview} />}
+          <PrimaryButton title="Generate weekly report" onPress={() => void loadWeeklyReport()} disabled={busy} />
+          {!!weeklyReport && <><InfoCard title="Weekly coach report" data={weeklyReport.ai_analysis} /><InfoCard title="Weekly totals" data={weeklyReport.totals} />
+            {weeklyReport.daily_summaries?.map((day: any) => <View key={day.date} style={styles.trendRow}><Text style={styles.mealTitle}>{day.date}</Text><Text style={styles.muted}>{day.total_consumed} kcal · {day.steps} steps · {day.logs_count} meals</Text></View>)}
+          </>}
+        </>}
+
+        {tab === 'Coach' && <>
+          <Text style={styles.titleSmall}>Fitness Agent</Text><Text style={styles.muted}>Ask about nutrition, training, your goals, or recent progress.</Text>
+          <View style={styles.card}>{chatMessages.map((message, index) => <View key={index} style={[styles.chatBubble, message.role === 'user' ? styles.userBubble : styles.coachBubble]}><Text style={styles.chatText}>{message.content}</Text></View>)}
+            <TextInput multiline value={chatInput} onChangeText={setChatInput} placeholder="Ask your fitness coach…" placeholderTextColor="#81887f" style={[styles.input, styles.multiline]} />
+            <PrimaryButton title="Send to Fitness Agent" onPress={askFitnessCoach} disabled={busy || !chatInput.trim()} />
+          </View>
+          <View style={styles.card}><Text style={styles.sectionTitle}>Meal idea for today</Text><TextInput value={fridgeItems} onChangeText={setFridgeItems} placeholder="What's in your fridge? (optional)" placeholderTextColor="#81887f" style={styles.input} /><PrimaryButton title="Recommend a meal" onPress={getMealRecommendation} disabled={busy} />{!!mealRecommendation && <InfoCard title="Suggested meal" data={mealRecommendation.recommendation} />}</View>
+          {user.email.toLowerCase().includes('suman') && <>
+            <View style={styles.card}><Text style={styles.sectionTitle}>Craving support</Text><TextInput value={cravingNote} onChangeText={setCravingNote} placeholder="What are you feeling right now?" placeholderTextColor="#81887f" style={styles.input} /><PrimaryButton title="Get support" onPress={getCravingSupport} disabled={busy} />{!!cravingSupport && <InfoCard title={cravingSupport.headline} data={cravingSupport} />}</View>
+            <View style={styles.card}><Text style={styles.sectionTitle}>Athlete Buddy</Text><Text style={styles.muted}>Private habits, resilience and athlete-identity coaching.</Text><PrimaryButton title="Chat with Athlete Buddy" onPress={() => setChatMessages([{ role: 'user', content: 'Check in on my progress and help me stay consistent today.' }])} /></View>
+          </>}
+        </>}
+
+        {tab === 'Plan' && <>
+          <Text style={styles.titleSmall}>Your plan</Text><Text style={styles.muted}>Update calorie targets, goals and journey milestones.</Text>
+          <View style={styles.card}><Text style={styles.sectionTitle}>Daily calorie target</Text><TextInput keyboardType="number-pad" value={targetCalories} onChangeText={setTargetCalories} style={styles.input} /><PrimaryButton title="Save target" onPress={updateTarget} disabled={busy || !targetCalories} /></View>
+          <View style={styles.card}><Text style={styles.sectionTitle}>Reanalyze goals</Text><Text style={styles.muted}>Refresh your target and weight prediction based on your current details.</Text>
+            <View style={styles.inputRow}><TextInput keyboardType="number-pad" placeholder="Age" value={age} onChangeText={setAge} style={[styles.input, styles.halfInput]} /><TextInput placeholder="Sex" value={sex} onChangeText={setSex} style={[styles.input, styles.halfInput]} /></View>
+            <View style={styles.inputRow}><TextInput keyboardType="decimal-pad" placeholder="Height (cm)" value={height} onChangeText={setHeight} style={[styles.input, styles.halfInput]} /><TextInput keyboardType="decimal-pad" placeholder="Current weight (kg)" value={weight} onChangeText={setWeight} style={[styles.input, styles.halfInput]} /></View>
+            <TextInput keyboardType="decimal-pad" placeholder="Target weight (kg)" value={targetWeight} onChangeText={setTargetWeight} style={styles.input} />
+            <Text style={styles.fieldLabel}>Activity level</Text><View style={styles.choiceRow}>{['sedentary', 'lightly active', 'moderately active', 'very active'].map((level) => <Choice key={level} label={level} selected={activityLevel === level} onPress={() => setActivityLevel(level)} />)}</View>
+            <Text style={styles.fieldLabel}>Timeline</Text><View style={styles.choiceRow}>{['8 weeks', '12 weeks', '6 months'].map((period) => <Choice key={period} label={period} selected={timeline === period} onPress={() => setTimeline(period)} />)}</View>
+            <PrimaryButton title="Reanalyze my plan" onPress={submitReanalysis} disabled={busy || !age || !sex || !height || !weight || !targetWeight} />
+          </View>
+          <View style={styles.card}><Text style={styles.sectionTitle}>Journey start date</Text><Text style={styles.muted}>Currently: {user.journey_start_date ?? 'Not started'}</Text><TextInput value={selectedDate} onChangeText={setSelectedDate} placeholder="YYYY-MM-DD" placeholderTextColor="#81887f" style={styles.input} /><PrimaryButton title="Set journey start date" onPress={startJourney} disabled={busy} /></View>
+          <View style={styles.card}><Text style={styles.sectionTitle}>Goal change history</Text><PrimaryButton title="Load history" onPress={() => void loadReanalysisHistory()} disabled={busy} />{reanalysisHistory.map((entry, index) => <View key={`${entry.timestamp}-${index}`} style={styles.historyRow}><Text style={styles.mealTitle}>{entry.timestamp}</Text><Text style={styles.muted}>Weight {entry.current_weight ?? '—'} kg · Target {entry.input?.target_weight ?? '—'} kg</Text><Text style={styles.muted}>{entry.ai_insights?.insights_summary ?? ''}</Text></View>)}</View>
+          {!!user.weight_predictions?.length && <View style={styles.card}><Text style={styles.sectionTitle}>Weight milestones</Text>{user.weight_predictions.map((point, index) => <View key={`${point.week}-${index}`} style={styles.trendRow}><Text style={styles.mealTitle}>Week {point.week} · {point.date}</Text><Text style={styles.mealCalories}>{point.weight} kg</Text><Text style={styles.muted}>{point.milestone_note}</Text></View>)}</View>}
+        </>}
         {busy && <ActivityIndicator style={styles.spinner} color="#b9f36b" />}
         <Text style={styles.footer}>Your journey is built one day at a time.</Text>
       </ScrollView>
@@ -369,12 +625,64 @@ function Choice({ label, selected, onPress }: { label: string; selected: boolean
   return <Pressable onPress={onPress} style={[styles.choice, selected && styles.choiceSelected]}><Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text></Pressable>;
 }
 
+function TabButton({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return <Pressable onPress={onPress} style={[styles.tabButton, selected && styles.tabButtonSelected]}><Text style={[styles.tabText, selected && styles.tabTextSelected]}>{label}</Text></Pressable>;
+}
+
+function SmallAction({ title, onPress }: { title: string; onPress: () => void }) {
+  return <Pressable onPress={onPress} style={styles.smallAction}><Text style={styles.smallActionText}>{title}</Text></Pressable>;
+}
+
+function InfoCard({ title, data }: { title: string; data: any }) {
+  return <View style={styles.insightCard}><Text style={styles.sectionTitle}>{title}</Text>{typeof data === 'string' ? <Text style={styles.insightText}>{data}</Text> : Object.entries(data ?? {}).map(([key, value]) => <View key={key} style={styles.infoRow}><Text style={styles.infoKey}>{key.replaceAll('_', ' ')}</Text><Text style={styles.insightText}>{Array.isArray(value) ? value.map(String).join(' · ') : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '')}</Text></View>)}</View>;
+}
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: '#10140f' },
   center: { flex: 1, backgroundColor: '#10140f', alignItems: 'center', justifyContent: 'center' },
   authContent: { flexGrow: 1, justifyContent: 'center', padding: 26 },
   dashboardContent: { padding: 22, paddingBottom: 44 },
+  headerBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, paddingTop: 12, paddingBottom: 6 },
+  tabBar: { flexDirection: 'row', marginHorizontal: 16, marginTop: 5, marginBottom: 4, padding: 4, backgroundColor: '#1a2018', borderRadius: 14 },
+  tabButton: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 11 },
+  tabButtonSelected: { backgroundColor: '#b9f36b' },
+  tabText: { color: '#a0a69c', fontSize: 11, fontWeight: '700' },
+  tabTextSelected: { color: '#17200f' },
+  dateNavigator: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  dateArrow: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#1a2018', alignItems: 'center', justifyContent: 'center' },
+  dateArrowText: { color: '#b9f36b', fontSize: 30, lineHeight: 34 },
+  dateCenter: { alignItems: 'center' },
+  dateJumpRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
+  dateInput: { flex: 1, paddingVertical: 10, marginBottom: 0 },
+  smallButton: { backgroundColor: '#293126', borderRadius: 11, paddingVertical: 12, paddingHorizontal: 15 },
+  smallButtonText: { color: '#b9f36b', fontSize: 12, fontWeight: '700' },
+  darkMuted: { color: '#314024', fontSize: 13 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopColor: '#30392c', borderTopWidth: 1, paddingVertical: 13 },
+  toggle: { color: '#a0a69c', fontWeight: '800', fontSize: 12 },
+  toggleOn: { color: '#b9f36b' },
+  mealActions: { alignItems: 'flex-end', gap: 8 },
+  editMealBox: { flex: 1 },
+  smallAction: { paddingVertical: 6, paddingHorizontal: 9, backgroundColor: '#293126', borderRadius: 8, marginRight: 4 },
+  smallActionText: { color: '#b9f36b', fontSize: 10, fontWeight: '700' },
+  titleSmall: { color: '#f4f4ed', fontSize: 27, fontWeight: '800', marginBottom: 8 },
+  trendRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#293126', flexWrap: 'wrap' },
+  trendDate: { minWidth: 55 },
+  trendMetrics: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  trendMetric: { color: '#d8ddd2', fontSize: 11 },
+  gymPill: { color: '#737c6e', fontSize: 10, fontWeight: '800' },
+  gymPillOn: { color: '#b9f36b' },
+  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 13 },
+  calendarDay: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#11160f', alignItems: 'center', justifyContent: 'center' },
+  calendarDayOn: { backgroundColor: '#b9f36b' },
+  calendarDayText: { color: '#d8ddd2', fontSize: 11 },
+  chatBubble: { borderRadius: 15, padding: 13, marginBottom: 9, maxWidth: '90%' },
+  userBubble: { backgroundColor: '#35452a', alignSelf: 'flex-end' },
+  coachBubble: { backgroundColor: '#11160f', alignSelf: 'flex-start' },
+  chatText: { color: '#f4f4ed', fontSize: 14, lineHeight: 20 },
+  historyRow: { borderTopWidth: 1, borderTopColor: '#30392c', paddingVertical: 13, gap: 5 },
+  infoRow: { borderTopWidth: 1, borderTopColor: '#30392c', paddingVertical: 9 },
+  infoKey: { color: '#b9f36b', textTransform: 'capitalize', fontSize: 11, fontWeight: '800', marginBottom: 4 },
   eyebrow: { color: '#b9f36b', fontSize: 11, letterSpacing: 2.8, fontWeight: '800', marginBottom: 14 },
   title: { color: '#f4f4ed', fontSize: 42, fontWeight: '800', lineHeight: 47, letterSpacing: -1.5 },
   subtitle: { color: '#a0a69c', fontSize: 16, lineHeight: 24, marginTop: 14, marginBottom: 30, maxWidth: 290 },
@@ -409,8 +717,8 @@ const styles = StyleSheet.create({
   insightCard: { backgroundColor: '#1a2018', borderColor: '#293126', borderWidth: 1, borderRadius: 22, padding: 19, marginBottom: 14 },
   insightText: { color: '#d8ddd2', fontSize: 14, lineHeight: 21 },
   fieldLabel: { color: '#a0a69c', fontSize: 12, marginBottom: 8, marginTop: 2 },
-  choiceRow: { flexDirection: 'row', gap: 7, marginBottom: 14 },
-  choice: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 11, borderColor: '#30392c', borderWidth: 1, paddingVertical: 11 },
+  choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 14 },
+  choice: { flexGrow: 1, minWidth: 68, alignItems: 'center', justifyContent: 'center', borderRadius: 11, borderColor: '#30392c', borderWidth: 1, paddingVertical: 11, paddingHorizontal: 8 },
   choiceSelected: { backgroundColor: '#b9f36b', borderColor: '#b9f36b' },
   choiceText: { color: '#c4c9c0', fontSize: 12, textTransform: 'capitalize' },
   choiceTextSelected: { color: '#17200f', fontWeight: '700' },
