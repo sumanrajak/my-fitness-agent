@@ -7,6 +7,79 @@
     <title>Your AI Fitness Dashboard</title>
     <link rel="stylesheet" href="/static/css/style.css">
     <style>
+        [hidden] {
+            display: none !important;
+        }
+
+        .smoking-feature-toggle {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            margin-top: 16px;
+            padding: 14px 16px;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            background: rgba(30, 41, 59, 0.45);
+        }
+
+        .smoking-feature-toggle p {
+            margin: 4px 0 0;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+        }
+
+        .smoking-feature-switch {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 700;
+        }
+
+        .smoking-feature-switch input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+        }
+
+        .smoking-feature-switch-track {
+            position: relative;
+            width: 44px;
+            height: 24px;
+            border-radius: 999px;
+            background: #475569;
+            transition: background 0.2s ease;
+        }
+
+        .smoking-feature-switch-track::after {
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #fff;
+            content: "";
+            transition: transform 0.2s ease;
+        }
+
+        .smoking-feature-switch input:checked + .smoking-feature-switch-track {
+            background: #10b981;
+        }
+
+        .smoking-feature-switch input:checked + .smoking-feature-switch-track::after {
+            transform: translateX(20px);
+        }
+
+        .smoking-feature-switch input:focus-visible + .smoking-feature-switch-track {
+            outline: 3px solid #93c5fd;
+            outline-offset: 3px;
+        }
+
         .weight-timeline-container {
             display: flex;
             flex-direction: column;
@@ -281,6 +354,21 @@
         </div>
 
         {% if 'suman' in user.email|lower %}
+        <div class="smoking-feature-toggle">
+            <div>
+                
+               
+            </div>
+            <label class="smoking-feature-switch" for="smoking-feature-toggle">
+                <input id="smoking-feature-toggle" type="checkbox" role="switch" aria-checked="false" aria-controls="smoking-feature-content craving-support-content">
+                <span class="smoking-feature-switch-track" aria-hidden="true"></span>
+                <span id="smoking-feature-toggle-label">Off</span>
+            </label>
+        </div>
+        {% endif %}
+
+        {% if 'suman' in user.email|lower %}
+        <div id="smoking-feature-content" hidden>
         <div class="card-section" style="margin-top: 20px; padding: 18px 20px; border: 1px solid rgba(96, 165, 250, 0.35); background: linear-gradient(120deg, rgba(30, 58, 138, 0.28), rgba(15, 23, 42, 0.82));">
             <p style="margin: 0; color: #dbeafe; font-size: 1.15rem; font-weight: 800; text-align: center;">“Athletes don’t smoke. You are an athlete.”</p>
             <p style="margin: 7px 0 0; color: var(--text-muted); text-align: center;">Every smoke-free choice strengthens the identity you’re building.</p>
@@ -330,6 +418,7 @@
                 <ul id="smoke-free-milestone-effects" style="padding-left: 20px; color: var(--text-muted); font-size: 0.9rem;"></ul>
                 <p id="smoke-free-next-milestone" style="margin-top: 10px; color: #a7f3d0; font-size: 0.85rem;"></p>
             </div>
+        </div>
         </div>
         {% endif %}
 
@@ -723,6 +812,7 @@
             </div>
         </div>
 
+        <div id="craving-support-content" hidden>
         <div class="card-section ai-coach-panel" style="border-color: rgba(16, 185, 129, 0.45);">
             <h3 style="color: #6ee7b7;">🫁 Craving support</h3>
             <p style="margin: 6px 0 16px 0;">Tell your coach what triggered the craving, or press the button for immediate help.</p>
@@ -745,6 +835,7 @@
                 <p id="craving-safety" style="margin-top: 12px; font-size: 0.8rem; color: var(--text-muted);"></p>
             </div>
         </div>
+        </div>
         {% endif %}
         {% endif %}
 
@@ -764,6 +855,24 @@
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
+        const smokingFeatureToggle = document.getElementById('smoking-feature-toggle');
+        if (smokingFeatureToggle) {
+            const smokingFeatureLabel = document.getElementById('smoking-feature-toggle-label');
+            const smokingFeatureSections = [
+                document.getElementById('smoking-feature-content'),
+                document.getElementById('craving-support-content')
+            ];
+
+            smokingFeatureToggle.addEventListener('change', () => {
+                const isEnabled = smokingFeatureToggle.checked;
+                smokingFeatureToggle.setAttribute('aria-checked', String(isEnabled));
+                smokingFeatureLabel.textContent = isEnabled ? 'On' : 'Off';
+                smokingFeatureSections.forEach(section => {
+                    if (section) section.hidden = !isEnabled;
+                });
+            });
+        }
+
         function updateSmokeFreeCounter() {
             const counter = document.getElementById('smoke-free-counter');
             if (!counter) return;
