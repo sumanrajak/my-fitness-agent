@@ -13,6 +13,8 @@ from core.config import settings
 app = FastAPI(title="AI Fitness Agent Blueprint")
 
 cors_origins = [origin.strip() for origin in settings.MOBILE_CORS_ORIGINS.split(",") if origin.strip()]
+cors_origins.append("https://my-fitness-agent-mobile.vercel.app")
+cors_origins = list(dict.fromkeys(cors_origins))
 if cors_origins:
     app.add_middleware(
         CORSMiddleware,
