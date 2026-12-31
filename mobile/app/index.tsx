@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import { DatePickerField } from '../components/DatePickerField';
 import { Fragment, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -573,7 +574,7 @@ export default function App() {
             <Pressable style={styles.dateArrow} onPress={() => void moveDate(1)}><Text style={styles.dateArrowText}>›</Text></Pressable>
           </View>
           {selectedDate !== todayString() && <Pressable onPress={() => void goToToday()} style={styles.todayButton}><Text style={styles.todayButtonText}>Go to Today</Text></Pressable>}
-          <View style={styles.dateJumpRow}><Text style={styles.fieldLabel}>Go to date</Text><TextInput value={selectedDate} onChangeText={setSelectedDate} onSubmitEditing={() => void loadDashboard(token, user, selectedDate)} placeholder="YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.dateInput]} /><Pressable style={styles.smallButton} onPress={() => void loadDashboard(token, user, selectedDate)}><Text style={styles.smallButtonText}>Open</Text></Pressable></View>
+          <View style={styles.dateJumpRow}><Text style={styles.fieldLabel}>Go to date</Text><DatePickerField value={selectedDate} onChange={(val) => { setSelectedDate(val); void loadDashboard(token, user, val); }} placeholder="YYYY-MM-DD" style={styles.dateInput} /><Pressable style={styles.smallButton} onPress={() => void loadDashboard(token, user, selectedDate)}><Text style={styles.smallButtonText}>Open</Text></Pressable></View>
           <View style={styles.calorieCard}>
             <Text style={styles.cardLabel}>CALORIES LEFT</Text>
             <Text style={styles.calorieNumber}>{remaining.toLocaleString()}</Text>
@@ -632,7 +633,7 @@ export default function App() {
 
         {tab === 'Trends' && <>
           <Text style={styles.titleSmall}>Your trends</Text><Text style={styles.muted}>Weight, calorie intake, movement and gym consistency.</Text>
-          <View style={styles.inputRow}><TextInput value={reportStartDate} onChangeText={setReportStartDate} placeholder="Start YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /><TextInput value={reportEndDate} onChangeText={setReportEndDate} placeholder="End YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /></View>
+          <View style={styles.inputRow}><DatePickerField value={reportStartDate} onChange={setReportStartDate} placeholder="Start YYYY-MM-DD" style={styles.halfInput} /><DatePickerField value={reportEndDate} onChange={setReportEndDate} placeholder="End YYYY-MM-DD" style={styles.halfInput} /></View>
           <View style={styles.choiceRow}>{[7, 14, 30].map((days) => <Choice key={days} label={`${days} days`} selected={trendDays === days} onPress={() => setTrendDays(days)} />)}</View>
           <PrimaryButton title="Load trends" onPress={() => void loadTrends()} disabled={busy} />
           {trendSeries.length > 0 && <>
@@ -670,7 +671,7 @@ export default function App() {
 
         {tab === 'Reports' && <>
           <Text style={styles.titleSmall}>Reviews & reports</Text><Text style={styles.muted}>AI coaching grounded in your saved check-ins and meal logs.</Text>
-          <View style={styles.inputRow}><TextInput value={reportStartDate} onChangeText={setReportStartDate} placeholder="Start YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /><TextInput value={reportEndDate} onChangeText={setReportEndDate} placeholder="End YYYY-MM-DD" placeholderTextColor="#81887f" style={[styles.input, styles.halfInput]} /></View>
+          <View style={styles.inputRow}><DatePickerField value={reportStartDate} onChange={setReportStartDate} placeholder="Start YYYY-MM-DD" style={styles.halfInput} /><DatePickerField value={reportEndDate} onChange={setReportEndDate} placeholder="End YYYY-MM-DD" style={styles.halfInput} /></View>
           <PrimaryButton title={`Review ${selectedDate}`} onPress={() => void generateProgressReview()} disabled={busy} />
           {!!review && <InfoCard title="Daily progress review" data={review} />}
           <PrimaryButton title="7-day consistency review" onPress={() => void generateConsistencyReview()} disabled={busy} />
@@ -694,7 +695,7 @@ export default function App() {
             <Text style={styles.fieldLabel}>Timeline</Text><View style={styles.choiceRow}>{['8 weeks', '12 weeks', '6 months'].map((period) => <Choice key={period} label={period} selected={timeline === period} onPress={() => setTimeline(period)} />)}</View>
             <PrimaryButton title="Reanalyze my plan" onPress={submitReanalysis} disabled={busy || !age || !sex || !height || !weight || !targetWeight} />
           </View>
-          <View style={styles.card}><Text style={styles.sectionTitle}>Journey start date</Text><Text style={styles.muted}>Currently: {user.journey_start_date ?? 'Not started'}</Text><TextInput value={selectedDate} onChangeText={setSelectedDate} placeholder="YYYY-MM-DD" placeholderTextColor="#81887f" style={styles.input} /><PrimaryButton title="Set journey start date" onPress={startJourney} disabled={busy} /></View>
+          <View style={styles.card}><Text style={styles.sectionTitle}>Journey start date</Text><Text style={styles.muted}>Currently: {user.journey_start_date ?? 'Not started'}</Text><DatePickerField value={selectedDate} onChange={setSelectedDate} placeholder="YYYY-MM-DD" /><PrimaryButton title="Set journey start date" onPress={startJourney} disabled={busy} /></View>
           <View style={styles.card}><Text style={styles.sectionTitle}>Goal change history</Text><PrimaryButton title="Load history" onPress={() => void loadReanalysisHistory()} disabled={busy} />{reanalysisHistory.map((entry, index) => <View key={`${entry.timestamp}-${index}`} style={styles.historyRow}><Text style={styles.mealTitle}>{entry.timestamp}</Text><Text style={styles.muted}>Weight {entry.current_weight ?? '—'} kg · Target {entry.input?.target_weight ?? '—'} kg</Text><Text style={styles.muted}>{entry.ai_insights?.insights_summary ?? ''}</Text></View>)}</View>
           {!!user.weight_predictions?.length && <View style={styles.card}><Text style={styles.sectionTitle}>Weight milestones</Text>{user.weight_predictions.map((point, index) => <View key={`${point.week}-${index}`} style={styles.trendRow}><Text style={styles.mealTitle}>Week {point.week} · {point.date}</Text><Text style={styles.mealCalories}>{point.weight} kg</Text><Text style={styles.muted}>{point.milestone_note}</Text></View>)}</View>}
         </>}

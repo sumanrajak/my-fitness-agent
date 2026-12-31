@@ -26,6 +26,14 @@ def calculate_bmr(age: float, sex: str, height_cm: float, weight_kg: float) -> f
 
 def parse_days_remaining(timeline_str: str, today: datetime) -> tuple[int, bool]:
     timeline_str = (timeline_str or "").strip()
+
+    match = re.search(r"(\d+)\s*week", timeline_str, re.IGNORECASE)
+    if match: return int(match.group(1)) * 7, True
+    match = re.search(r"(\d+)\s*month", timeline_str, re.IGNORECASE)
+    if match: return int(match.group(1)) * 30, True
+    match = re.search(r"(\d+)\s*day", timeline_str, re.IGNORECASE)
+    if match: return int(match.group(1)), True
+
     try:
         target_date = date_parser.parse(timeline_str, fuzzy=True, default=today)
         if target_date.date() <= today.date():
@@ -35,13 +43,6 @@ def parse_days_remaining(timeline_str: str, today: datetime) -> tuple[int, bool]
             return days, True
     except (ValueError, OverflowError):
         pass
-
-    match = re.search(r"(\d+)\s*week", timeline_str, re.IGNORECASE)
-    if match: return int(match.group(1)) * 7, True
-    match = re.search(r"(\d+)\s*month", timeline_str, re.IGNORECASE)
-    if match: return int(match.group(1)) * 30, True
-    match = re.search(r"(\d+)\s*day", timeline_str, re.IGNORECASE)
-    if match: return int(match.group(1)), True
 
     return 84, False
 
